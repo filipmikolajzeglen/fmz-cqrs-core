@@ -105,4 +105,26 @@ class PagedResultStrategySpec extends Specification {
       pagination.getOrders()[1].property == "bar"
       pagination.getOrders()[1].direction == Order.Direction.DESC
    }
+
+   def "derive totals from the unpaged list when the caller provides no count"() {
+      expect:
+      def result = ResultStrategy.paged(3, 3).expand(elements)
+      result.content.empty
+      result.totalElements == 7
+      result.totalPages == 3
+   }
+
+   def "reject invalid page and slice requests before executing a handler"() {
+      when:
+      request()
+
+      then:
+      thrown(IllegalArgumentException)
+
+      where:
+      request << [{ ResultStrategy.paged(-1, 1) }, { ResultStrategy.paged(1, 0) },
+                  { ResultStrategy.paged(Integer.MAX_VALUE, 2) }, { ResultStrategy.paged(1, 2, -1) },
+                  { ResultStrategy.sliced(-1, 2) }, { ResultStrategy.sliced(0, 0) },
+                  { ResultStrategy.sliced(0, Integer.MAX_VALUE) }]
+   }
 }

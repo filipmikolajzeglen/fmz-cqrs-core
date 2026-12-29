@@ -66,4 +66,64 @@ class DispatcherDecoratorSpec extends Specification {
       result == "OK"
    }
 
+   static class Inner extends AutonomousCommand<String> {
+      protected String execute(AutonomousCommandContext context) {
+         return context.perform(new ParentRead(), ResultStrategy.single())
+      }
+   }
+
+   static class Outer extends AutonomousCommand<String> {
+      protected String execute(AutonomousCommandContext context) {
+         return context.execute(new Inner())
+      }
+   }
+
+   static class ParentRead extends AutonomousQuery<String> {
+      protected <R> R perform(AutonomousQueryContext context, ResultStrategy<String, R> strategy) {
+         return context.perform(new ChildRead(), strategy)
+      }
+   }
+
+   static class ChildRead extends AutonomousQuery<String> {
+      protected <R> R perform(AutonomousQueryContext context, ResultStrategy<String, R> strategy) {
+         return strategy.expandSingle('done')
+      }
+   }
+
+   def "each nested operation traverses all decorators exactly once in stack order"() {
+      given:
+      def log = []
+      def command = { op, next ->
+         log << op.class.simpleName
+         try { next.invoke() } finally { log << '-' + op.class.simpleName }
+      } as CommandInterceptor
+      def query = { op, strategy, next ->
+         log << op.class.simpleName
+         try { next.invoke(strategy) } finally { log << '-' + op.class.simpleName }
+      } as QueryInterceptor
+      def inner = new DispatcherDecorator(new DispatcherRegistry([], []), [], [query])
+      def dispatcher = new DispatcherDecorator(inner, [command], [])
+
+      expect:
+      dispatcher.execute(new Outer()) == 'done'
+      log == ['Outer', 'Inner', 'ParentRead', 'ChildRead', '-ChildRead', '-ParentRead', '-Inner', '-Outer']
+   }
+
+   def "a guard can reject a nested command and propagate the failure"() {
+      given:
+      def guard = { op, next ->
+         if (op instanceof Inner) throw new IllegalStateException('blocked')
+         next.invoke()
+      } as CommandInterceptor
+      def registry = new DispatcherRegistry([], [])
+      def dispatcher = new DispatcherDecorator(registry, [guard], [])
+
+      when:
+      dispatcher.execute(new Outer())
+
+      then:
+      def e = thrown(IllegalStateException)
+      e.message == 'blocked'
+      registry.execute(new Outer()) == 'done'
+   }
 }

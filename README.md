@@ -18,14 +18,16 @@ Add the following dependency to your Maven or Gradle project.
 <dependency>
    <groupId>com.filipmikolajzeglen.cqrs</groupId>
    <artifactId>fmz-cqrs-core</artifactId>
-   <version>2.0.4</version>
+   <version>2.0.5-SNAPSHOT</version>
 </dependency>
 ```
 
 **Gradle:**
 ```groovy
-implementation 'com.filipmikolajzeglen.cqrs:fmz-cqrs-core:1.0.0'
+implementation 'com.filipmikolajzeglen.cqrs:fmz-cqrs-core:2.0.5-SNAPSHOT'
 ```
+
+This development version uses local snapshots. Install the matching FMZ modules locally before building a consumer.
 
 ## Important for GitHub Packages
 
@@ -64,6 +66,17 @@ Handler registration is automatic when using the following integration modules:
 - [fmz-cqrs-micronaut](https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut) for Micronaut applications
 
 With these modules, all command and query handlers are discovered and registered automatically via dependency injection. You do not need to manually provide handler lists to the dispatcher.
+
+### Handler resolution and nested calls
+
+The exact operation class wins, followed by its nearest registered superclass. Duplicate keys and explicit handlers
+for autonomous operations fail at startup. The registry resolves inherited generic contracts. For erased types,
+register the wrapper as the handler, for example `HandlerRegistration.command(CreateOrder.class, service::create)`
+or `HandlerRegistration.query(FindOrders.class, queryHandler)`.
+
+With the built-in `DispatcherDecorator` and `DispatcherRegistry`, every nested autonomous call runs through the
+interceptors again. Keep authorization checks per operation. Guard interceptors that dispatch work of their own
+against recursion. Framework adapters collect interceptor beans in container order.
 
 ## Example Usage
 
@@ -231,8 +244,14 @@ This library provides several built-in result strategies, each implementing the 
 - **Behavior:** Returns a page of elements, including metadata such as page number, size, total elements, and total pages.
 - **Usage:**
   ```java
-  dispatcher.perform(query, ResultStrategy.paged(0, 10, totalCount));
+  dispatcher.perform(query, ResultStrategy.paged(0, 10));
   ```
+
+Pages are zero-based. In memory, call `expand` once on the complete sorted list. The two-argument factory
+derives the total from its length. The three-argument overload still accepts an explicit in-memory total.
+A database handler returns a complete `PagedResult` with its own count. Page sizes must be positive and
+offsets must fit an `int`. Slice limits must also leave room for one look-ahead row.
+Create a new ordered strategy for each operation because the ordering methods mutate it.
 
 ### 8. `SliceResultStrategy`
 - **Type:** Returns a `SliceResult<TYPE>`.
@@ -252,7 +271,7 @@ MyEntity entity = dispatcher.perform(myQuery, ResultStrategy.single());
 List<MyEntity> entities = dispatcher.perform(myQuery, ResultStrategy.all());
 
 // Get a paged result
-PagedResult<MyEntity> page = dispatcher.perform(myQuery, ResultStrategy.paged(0, 10, totalCount));
+PagedResult<MyEntity> page = dispatcher.perform(myQuery, ResultStrategy.paged(0, 10));
 ```
 
 Choose the result strategy that best fits your use case and pass it to the `perform` method of the dispatcher.
@@ -287,7 +306,7 @@ List<MyEntity> entities = dispatcher.perform(
 // Sort descending by "createdAt", then ascending by "name"
 PagedResult<MyEntity> page = dispatcher.perform(
     myQuery,
-    ResultStrategy.paged(0, 10, totalCount)
+    ResultStrategy.paged(0, 10)
         .orderedByDesc("createdAt")
         .orderedByAsc("name")
 );

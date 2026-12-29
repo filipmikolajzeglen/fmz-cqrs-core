@@ -281,10 +281,19 @@ class PagedResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, PagedResu
    private final List<Order> sorts = new ArrayList<>();
    private final int page;
    private final int size;
-   private final int totalCount;
+   private final Integer totalCount;
 
-   public PagedResultStrategy(int page, int size, int totalCount)
+   PagedResultStrategy(int page, int size)
    {
+      this(page, size, null);
+   }
+
+   PagedResultStrategy(int page, int size, Integer totalCount)
+   {
+      if (page < 0 || size <= 0 || (totalCount != null && totalCount < 0) || (long) page * size > Integer.MAX_VALUE)
+      {
+         throw new IllegalArgumentException("Invalid page, page size or total count");
+      }
       this.page = page;
       this.size = size;
       this.totalCount = totalCount;
@@ -314,15 +323,16 @@ class PagedResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, PagedResu
    public PagedResult<TYPE> expand(List<TYPE> elements)
    {
       int fromIndex = Math.min(page * size, elements.size());
-      int toIndex = Math.min(fromIndex + size, elements.size());
+      int toIndex = (int) Math.min((long) fromIndex + size, elements.size());
       List<TYPE> content = elements.subList(fromIndex, toIndex);
-      int totalPages = size == 0 ? 0 : (int) Math.ceil((double) totalCount / size);
+      int total = totalCount == null ? elements.size() : totalCount;
+      int totalPages = Math.ceilDiv(total, size);
 
       return PagedResult.<TYPE>builder()
             .withContent(content)
             .withPage(page)
             .withSize(size)
-            .withTotalElements(totalCount)
+            .withTotalElements(total)
             .withTotalPages(totalPages)
             .build();
    }
@@ -376,6 +386,10 @@ class SliceResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, SliceResu
 
    public SliceResultStrategy(int offset, int limit)
    {
+      if (offset < 0 || limit <= 0 || limit == Integer.MAX_VALUE)
+      {
+         throw new IllegalArgumentException("Invalid slice offset or limit");
+      }
       this.offset = offset;
       this.limit = limit;
    }
@@ -404,7 +418,7 @@ class SliceResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, SliceResu
    public SliceResult<TYPE> expand(List<TYPE> elements)
    {
       int fromIndex = Math.min(offset, elements.size());
-      int toIndex = Math.min(fromIndex + limit, elements.size());
+      int toIndex = (int) Math.min((long) fromIndex + limit, elements.size());
       boolean hasNext = elements.size() > toIndex;
       List<TYPE> content = elements.subList(fromIndex, toIndex);
 

@@ -16,8 +16,8 @@ public class DispatcherDecorator implements Dispatcher
          List<QueryInterceptor> queryInterceptors)
    {
       this.dispatcher = dispatcher;
-      this.commandInterceptors = commandInterceptors;
-      this.queryInterceptors = queryInterceptors;
+      this.commandInterceptors = List.copyOf(commandInterceptors);
+      this.queryInterceptors = List.copyOf(queryInterceptors);
    }
 
    /**
@@ -27,17 +27,22 @@ public class DispatcherDecorator implements Dispatcher
    @Override
    public <COMMAND extends Command<? extends TYPE>, TYPE> TYPE execute(COMMAND command)
    {
-      return invokeCommandInterceptors((Command<TYPE>) command, 0);
+      return invokeCommandInterceptors((Command<TYPE>) command, 0, this);
    }
 
-   private <TYPE> TYPE invokeCommandInterceptors(Command<TYPE> command, int index)
+   private <TYPE> TYPE invokeCommandInterceptors(Command<TYPE> command, int index, Dispatcher root)
    {
       if (index >= commandInterceptors.size())
       {
-         return dispatcher.execute(command);
+         if (dispatcher instanceof DispatcherDecorator inner)
+         {
+            return inner.invokeCommandInterceptors(command, 0, root);
+         }
+         return dispatcher instanceof DispatcherRegistry registry
+               ? registry.dispatchCommand(command, root) : dispatcher.execute(command);
       }
       CommandInterceptor interceptor = commandInterceptors.get(index);
-      return interceptor.intercept(command, () -> invokeCommandInterceptors(command, index + 1));
+      return interceptor.intercept(command, () -> invokeCommandInterceptors(command, index + 1, root));
    }
 
    /**
@@ -47,16 +52,22 @@ public class DispatcherDecorator implements Dispatcher
    @Override
    public <QUERY extends Query<? extends TYPE>, TYPE, RESULT> RESULT perform(QUERY query, ResultStrategy<TYPE, RESULT> resultStrategy)
    {
-      return invokeQueryInterceptors((Query<TYPE>) query, resultStrategy, 0);
+      return invokeQueryInterceptors((Query<TYPE>) query, resultStrategy, 0, this);
    }
 
-   private <TYPE, RESULT> RESULT invokeQueryInterceptors(Query<TYPE> query, ResultStrategy<TYPE, RESULT> resultStrategy, int index)
+   private <TYPE, RESULT> RESULT invokeQueryInterceptors(Query<TYPE> query, ResultStrategy<TYPE, RESULT> resultStrategy,
+         int index, Dispatcher root)
    {
       if (index >= queryInterceptors.size())
       {
-         return dispatcher.perform(query, resultStrategy);
+         if (dispatcher instanceof DispatcherDecorator inner)
+         {
+            return inner.invokeQueryInterceptors(query, resultStrategy, 0, root);
+         }
+         return dispatcher instanceof DispatcherRegistry registry
+               ? registry.dispatchQuery(query, resultStrategy, root) : dispatcher.perform(query, resultStrategy);
       }
       QueryInterceptor interceptor = queryInterceptors.get(index);
-      return interceptor.intercept(query, resultStrategy, p -> invokeQueryInterceptors(query, p, index + 1));
+      return interceptor.intercept(query, resultStrategy, p -> invokeQueryInterceptors(query, p, index + 1, root));
    }
 }

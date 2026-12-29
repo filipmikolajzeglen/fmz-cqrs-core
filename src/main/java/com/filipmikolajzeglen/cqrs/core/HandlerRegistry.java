@@ -2,81 +2,121 @@ package com.filipmikolajzeglen.cqrs.core;
 
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
-import lombok.AccessLevel;
-import lombok.Getter;
-
-/**
- * Registry for associating handlers with their corresponding command or query types.
- *
- * @param <KEY> the key type (command or query)
- * @param <TYPE> the handler type
- */
-@Getter(AccessLevel.PACKAGE)
+/** Resolve handlers by operation class, independently of registration order and previous lookups. */
 class HandlerRegistry<KEY, TYPE>
 {
-   private final Map<Class<? extends KEY>, TYPE> handlers = new ConcurrentHashMap<>();
+   private final Map<Class<?>, TYPE> definitions;
+   private final Map<Class<?>, TYPE> handlers = new ConcurrentHashMap<>();
 
-   public HandlerRegistry(List<TYPE> handlerList, Class<?> baseClass)
+   HandlerRegistry(List<TYPE> handlerList, Class<?> baseClass)
    {
-      for (TYPE handler : handlerList)
-      {
-         Class<? extends KEY> key = extractHandledType(handler, baseClass);
-         handlers.put(key, handler);
-      }
+      this(handlerList, baseClass, Object::getClass);
    }
 
-   /**
-    * Retrieves the handler for the given instance, or null if not found.
-    *
-    * @param instance the command or query instance
-    * @return the handler, or null if not registered
-    */
-   @SuppressWarnings("unchecked")
-   public TYPE get(KEY instance)
+   HandlerRegistry(List<TYPE> handlerList, Class<?> baseClass, Function<Object, Class<?>> targetClass)
    {
-      Class<? extends KEY> key = (Class<? extends KEY>) instance.getClass();
-      TYPE handler = handlers.get(key);
-      if (handler != null)
+      Class<?> contract = baseClass == Command.class ? CommandHandler.class : QueryHandler.class;
+      for (TYPE handler : handlerList)
       {
-         return handler;
-      }
-
-      for (Map.Entry<Class<? extends KEY>, TYPE> entry : handlers.entrySet())
-      {
-         if (entry.getKey().isAssignableFrom(key))
+         Class<?> implementation = targetClass.apply(handler);
+         Class<?> key = handler instanceof HandlerRegistration.Bound bound
+               ? bound.type() : resolve(implementation, contract, Map.of());
+         if (key == null || !baseClass.isAssignableFrom(key))
          {
-            handlers.put(key, entry.getValue());
-            return entry.getValue();
+            throw new IllegalArgumentException("Cannot determine handled type for handler " + implementation.getName()
+                  + ". Use HandlerRegistration to supply an explicit key.");
+         }
+         if (AutonomousCommand.class.isAssignableFrom(key) || AutonomousQuery.class.isAssignableFrom(key))
+         {
+            throw new IllegalArgumentException("Autonomous operation already handles itself: " + key.getName());
+         }
+         TYPE previous = handlers.putIfAbsent(key, handler);
+         if (previous != null)
+         {
+            throw new IllegalArgumentException("Duplicate handlers for " + key.getName() + ": "
+                  + targetClass.apply(previous).getName() + " and " + implementation.getName());
          }
       }
+      definitions = Map.copyOf(handlers);
+   }
 
+   Map<Class<?>, TYPE> getHandlers()
+   {
+      return Map.copyOf(handlers);
+   }
+
+   TYPE get(KEY instance)
+   {
+      return handlers.computeIfAbsent(instance.getClass(), this::findNearest);
+   }
+
+   private TYPE findNearest(Class<?> type)
+   {
+      // Both operation roots are classes, so the superclass chain gives a unique closest match.
+      for (Class<?> parent = type.getSuperclass(); parent != null; parent = parent.getSuperclass())
+      {
+         TYPE handler = definitions.get(parent);
+         if (handler != null)
+         {
+            return handler;
+         }
+      }
       return null;
    }
 
-   @SuppressWarnings("unchecked")
-   private Class<? extends KEY> extractHandledType(TYPE handler, Class<?> baseClass)
+   private static Class<?> resolve(Type type, Class<?> contract, Map<TypeVariable<?>, Type> inherited)
    {
-      for (Type type : handler.getClass().getGenericInterfaces())
+      if (type == null)
       {
-         if (type instanceof ParameterizedType parameterized)
+         return null;
+      }
+      Class<?> raw;
+      Map<TypeVariable<?>, Type> bindings = inherited;
+      if (type instanceof ParameterizedType parameterized)
+      {
+         raw = (Class<?>) parameterized.getRawType();
+         Type[] arguments = parameterized.getActualTypeArguments();
+         bindings = new HashMap<>(inherited);
+         TypeVariable<?>[] parameters = raw.getTypeParameters();
+         for (int i = 0; i < parameters.length; i++)
          {
-            Type actualType = parameterized.getActualTypeArguments()[0];
-            if (actualType instanceof Class<?> actualClass && baseClass.isAssignableFrom(actualClass))
+            Type value = arguments[i] instanceof TypeVariable<?> variable
+                  ? inherited.getOrDefault(variable, variable) : arguments[i];
+            bindings.put(parameters[i], value);
+         }
+         if (raw == contract)
+         {
+            Type key = bindings.get(parameters[0]);
+            if (key instanceof ParameterizedType operation)
             {
-               return (Class<? extends KEY>) actualClass;
+               key = operation.getRawType();
             }
-
-            if (actualType instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> rawClass
-                  && baseClass.isAssignableFrom(rawClass))
-            {
-               return (Class<? extends KEY>) rawClass;
-            }
+            return key instanceof Class<?> keyClass ? keyClass : null;
          }
       }
-      throw new IllegalArgumentException("Cannot determine handled type for handler: " + handler);
+      else
+      {
+         raw = (Class<?>) type;
+      }
+      if (!contract.isAssignableFrom(raw))
+      {
+         return null;
+      }
+      for (Type parent : raw.getGenericInterfaces())
+      {
+         Class<?> key = resolve(parent, contract, bindings);
+         if (key != null)
+         {
+            return key;
+         }
+      }
+      return resolve(raw.getGenericSuperclass(), contract, bindings);
    }
 }

@@ -121,4 +121,68 @@ class HandlerRegistrySpec extends Specification {
       @Override
       String handle(ParameterizedCommand command) { "ok" }
    }
+
+   static class Child extends MyCommand {}
+   static class Grandchild extends Child {}
+   interface Unrelated<K> {}
+   static abstract class GenericHandler<C extends Command<String>> implements Unrelated<OtherCommand>, CommandHandler<C, String> {
+      String handle(C command) { 'specific' }
+   }
+   static class Specific extends GenericHandler<MyCommand> {}
+   static class ProxySubclass extends Specific {}
+
+   def "prefer the nearest declared type regardless of registry and cache order"() {
+      given:
+      def specific = new ProxySubclass()
+      def handlers = [new MyBaseCommandHandler(), specific]
+      def registry = new HandlerRegistry(reversed ? handlers.reverse() : handlers, Command)
+
+      expect:
+      registry.get(new MyBaseCommand()) instanceof MyBaseCommandHandler
+      registry.get(new MyCommand()).is(specific)
+      registry.get(new Child()).is(specific)
+      registry.get(new Grandchild()).is(specific)
+      registry.get(new OtherCommand()) == null
+
+      where:
+      reversed << [true, false]
+   }
+
+   def "duplicate #type handlers fail at startup"() {
+      when:
+      new HandlerRegistry([handler, handler], type)
+
+      then:
+      def e = thrown(IllegalArgumentException)
+      e.message.contains('Duplicate handlers')
+      e.message.contains(handler.class.name)
+
+      where:
+      type    | handler
+      Command | new MyBaseCommandHandler()
+      Query   | new DummyEntityQueryHandler()
+   }
+
+   def "allow erased adapters to supply a concrete key"() {
+      given:
+      def command = HandlerRegistration.command(MyCommand, { 'explicit' } as CommandHandler)
+      def query = HandlerRegistration.query(DummyEntityQuery, { q, s -> s.reduceEmpty() } as QueryHandler)
+      def dispatcher = new DispatcherRegistry([command], [query])
+
+      expect:
+      dispatcher.execute(new MyCommand()) == 'explicit'
+      dispatcher.perform(new DummyEntityQuery(), ResultStrategy.all()) == []
+   }
+
+   def "reject unreachable handlers for autonomous operations"() {
+      when:
+      new DispatcherRegistry([HandlerRegistration.command(SelfHandled, { 'dead' } as CommandHandler)], [])
+
+      then:
+      thrown(IllegalArgumentException)
+   }
+
+   static class SelfHandled extends AutonomousCommand<String> {
+      protected String execute(AutonomousCommandContext context) { 'self' }
+   }
 }
