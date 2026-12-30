@@ -5,9 +5,21 @@ import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.function.Function;
 
 class SingleResultStrategy<TYPE> implements ResultStrategy<TYPE, TYPE>
 {
+   @Override
+   public <S> TYPE expandMapped(List<S> rows, Function<S, TYPE> mapper,
+         Function<List<S>, List<TYPE>> batch)
+   {
+      if (rows.size() > 1)
+      {
+         throw new IllegalStateException("Expected single result but found multiple");
+      }
+      return rows.isEmpty() ? reduceEmpty() : mapper.apply(rows.getFirst());
+   }
+
    @Override
    public TYPE expand(List<TYPE> elements)
    {
@@ -50,6 +62,17 @@ class SingleResultStrategy<TYPE> implements ResultStrategy<TYPE, TYPE>
 class OptionalResultStrategy<TYPE> implements ResultStrategy<TYPE, Optional<TYPE>>
 {
    @Override
+   public <S> Optional<TYPE> expandMapped(List<S> rows, Function<S, TYPE> mapper,
+         Function<List<S>, List<TYPE>> batch)
+   {
+      if (rows.size() > 1)
+      {
+         throw new IllegalStateException("Expected at most one result but found multiple");
+      }
+      return rows.isEmpty() ? reduceEmpty() : expandSingle(mapper.apply(rows.getFirst()));
+   }
+
+   @Override
    public Optional<TYPE> expand(List<TYPE> elements)
    {
       if (elements.isEmpty())
@@ -91,6 +114,13 @@ class OptionalResultStrategy<TYPE> implements ResultStrategy<TYPE, Optional<TYPE
 class ExistResultStrategy<TYPE> implements ResultStrategy<TYPE, Boolean>
 {
    @Override
+   public <S> Boolean expandMapped(List<S> rows, Function<S, TYPE> mapper,
+         Function<List<S>, List<TYPE>> batch)
+   {
+      return !rows.isEmpty();
+   }
+
+   @Override
    public Boolean expand(List<TYPE> elements)
    {
       return !elements.isEmpty();
@@ -123,6 +153,13 @@ class ExistResultStrategy<TYPE> implements ResultStrategy<TYPE, Boolean>
 
 class CountResultStrategy<TYPE> implements ResultStrategy<TYPE, Long>
 {
+   @Override
+   public <S> Long expandMapped(List<S> rows, Function<S, TYPE> mapper,
+         Function<List<S>, List<TYPE>> batch)
+   {
+      return (long) rows.size();
+   }
+
    @Override
    public Long expand(List<TYPE> elements)
    {
@@ -214,6 +251,13 @@ class FirstResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, Optional<
    private final List<Order> sorts = new ArrayList<>();
 
    @Override
+   public <S> Optional<TYPE> expandMapped(List<S> rows, Function<S, TYPE> mapper,
+         Function<List<S>, List<TYPE>> batch)
+   {
+      return rows.isEmpty() ? reduceEmpty() : expandSingle(mapper.apply(rows.getFirst()));
+   }
+
+   @Override
    public OrderedResultStrategy<TYPE, Optional<TYPE>> orderedByAsc(String property)
    {
       sorts.add(new Order(property, Order.Direction.ASC));
@@ -300,6 +344,13 @@ class PagedResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, PagedResu
    }
 
    @Override
+   public <S> PagedResult<TYPE> expandMapped(List<S> rows, Function<S, TYPE> mapper,
+         Function<List<S>, List<TYPE>> batch)
+   {
+      return window(rows, batch);
+   }
+
+   @Override
    public OrderedResultStrategy<TYPE, PagedResult<TYPE>> orderedByAsc(String property)
    {
       sorts.add(new Order(property, Order.Direction.ASC));
@@ -322,9 +373,14 @@ class PagedResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, PagedResu
    @Override
    public PagedResult<TYPE> expand(List<TYPE> elements)
    {
+      return window(elements, Function.identity());
+   }
+
+   private <S> PagedResult<TYPE> window(List<S> elements, Function<List<S>, List<TYPE>> map)
+   {
       int fromIndex = Math.min(page * size, elements.size());
       int toIndex = (int) Math.min((long) fromIndex + size, elements.size());
-      List<TYPE> content = elements.subList(fromIndex, toIndex);
+      List<TYPE> content = map.apply(elements.subList(fromIndex, toIndex));
       int total = totalCount == null ? elements.size() : totalCount;
       int totalPages = Math.ceilDiv(total, size);
 
@@ -395,6 +451,13 @@ class SliceResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, SliceResu
    }
 
    @Override
+   public <S> SliceResult<TYPE> expandMapped(List<S> rows, Function<S, TYPE> mapper,
+         Function<List<S>, List<TYPE>> batch)
+   {
+      return window(rows, batch);
+   }
+
+   @Override
    public OrderedResultStrategy<TYPE, SliceResult<TYPE>> orderedByAsc(String property)
    {
       sorts.add(new Order(property, Order.Direction.ASC));
@@ -417,10 +480,15 @@ class SliceResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, SliceResu
    @Override
    public SliceResult<TYPE> expand(List<TYPE> elements)
    {
+      return window(elements, Function.identity());
+   }
+
+   private <S> SliceResult<TYPE> window(List<S> elements, Function<List<S>, List<TYPE>> map)
+   {
       int fromIndex = Math.min(offset, elements.size());
       int toIndex = (int) Math.min((long) fromIndex + limit, elements.size());
       boolean hasNext = elements.size() > toIndex;
-      List<TYPE> content = elements.subList(fromIndex, toIndex);
+      List<TYPE> content = map.apply(elements.subList(fromIndex, toIndex));
 
       return SliceResult.<TYPE>builder()
             .withContent(content)

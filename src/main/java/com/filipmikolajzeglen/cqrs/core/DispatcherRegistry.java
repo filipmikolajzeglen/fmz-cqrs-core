@@ -46,6 +46,10 @@ public class DispatcherRegistry implements Dispatcher
       {
          throw NoHandlerException.of(command);
       }
+      if (handler instanceof DelegatingCommandHandler<COMMAND, TYPE> delegating)
+      {
+         return delegating.handle(new AutonomousCommandContext(root), command);
+      }
       return handler.handle(command);
    }
 
@@ -69,6 +73,10 @@ public class DispatcherRegistry implements Dispatcher
       if (handler == null)
       {
          throw NoHandlerException.of(query);
+      }
+      if (handler instanceof DelegatingQueryHandler<QUERY, TYPE> delegating)
+      {
+         return delegating.handle(new AutonomousQueryContext(root), query, resultStrategy);
       }
       return handler.handle(query, resultStrategy);
    }

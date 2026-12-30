@@ -66,25 +66,25 @@ class DispatcherDecoratorSpec extends Specification {
       result == "OK"
    }
 
-   static class Inner extends AutonomousCommand<String> {
+   static class InnerCommand extends AutonomousCommand<String> {
       protected String execute(AutonomousCommandContext context) {
-         return context.perform(new ParentRead(), ResultStrategy.single())
+         return context.perform(new ParentReadQuery(), ResultStrategy.single())
       }
    }
 
-   static class Outer extends AutonomousCommand<String> {
+   static class OuterCommand extends AutonomousCommand<String> {
       protected String execute(AutonomousCommandContext context) {
-         return context.execute(new Inner())
+         return context.execute(new InnerCommand())
       }
    }
 
-   static class ParentRead extends AutonomousQuery<String> {
+   static class ParentReadQuery extends AutonomousQuery<String> {
       protected <R> R perform(AutonomousQueryContext context, ResultStrategy<String, R> strategy) {
-         return context.perform(new ChildRead(), strategy)
+         return context.perform(new ChildReadQuery(), strategy)
       }
    }
 
-   static class ChildRead extends AutonomousQuery<String> {
+   static class ChildReadQuery extends AutonomousQuery<String> {
       protected <R> R perform(AutonomousQueryContext context, ResultStrategy<String, R> strategy) {
          return strategy.expandSingle('done')
       }
@@ -105,25 +105,25 @@ class DispatcherDecoratorSpec extends Specification {
       def dispatcher = new DispatcherDecorator(inner, [command], [])
 
       expect:
-      dispatcher.execute(new Outer()) == 'done'
-      log == ['Outer', 'Inner', 'ParentRead', 'ChildRead', '-ChildRead', '-ParentRead', '-Inner', '-Outer']
+      dispatcher.execute(new OuterCommand()) == 'done'
+      log == ['OuterCommand', 'InnerCommand', 'ParentReadQuery', 'ChildReadQuery', '-ChildReadQuery', '-ParentReadQuery', '-InnerCommand', '-OuterCommand']
    }
 
    def "a guard can reject a nested command and propagate the failure"() {
       given:
       def guard = { op, next ->
-         if (op instanceof Inner) throw new IllegalStateException('blocked')
+         if (op instanceof InnerCommand) throw new IllegalStateException('blocked')
          next.invoke()
       } as CommandInterceptor
       def registry = new DispatcherRegistry([], [])
       def dispatcher = new DispatcherDecorator(registry, [guard], [])
 
       when:
-      dispatcher.execute(new Outer())
+      dispatcher.execute(new OuterCommand())
 
       then:
       def e = thrown(IllegalStateException)
       e.message == 'blocked'
-      registry.execute(new Outer()) == 'done'
+      registry.execute(new OuterCommand()) == 'done'
    }
 }

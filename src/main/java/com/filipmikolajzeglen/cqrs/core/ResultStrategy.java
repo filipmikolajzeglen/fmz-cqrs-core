@@ -2,6 +2,8 @@ package com.filipmikolajzeglen.cqrs.core;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * Interface for handling various result strategies and result types.
@@ -26,6 +28,40 @@ import java.util.Optional;
  */
 public interface ResultStrategy<DATA, RESULT>
 {
+   /** Adapt the input row type without changing ordering, cardinality or pagination. */
+   default <S> ResultStrategy<S, RESULT> transformed(Function<? super S, ? extends DATA> assembler)
+   {
+      return transformed(assembler, rows -> rows.stream().<DATA>map(assembler).toList(), UnaryOperator.identity());
+   }
+
+   /** Bind element and batch assemblers and translate requested sort keys for the internal query. */
+   default <S> ResultStrategy<S, RESULT> transformed(Function<? super S, ? extends DATA> assembler,
+         Function<List<S>, List<DATA>> batch, UnaryOperator<String> orderingMapper)
+   {
+      return new TransformedResultStrategy<>(this, assembler, batch, orderingMapper);
+   }
+
+   /** Apply row mapping during in-memory reduction. Window strategies restrict rows before mapping. */
+   default <S> RESULT expandMapped(List<S> rows, Function<S, DATA> mapper, Function<List<S>, List<DATA>> batch)
+   {
+      return expand(batch.apply(rows));
+   }
+
+   /** Complete a page already restricted by the data source. Do not apply its offset again. */
+   @SuppressWarnings("unchecked")
+   default RESULT expandPage(List<DATA> content, long total)
+   {
+      int size = getSize();
+      return (RESULT) new PagedResult<>(content, getPage(), size, total, Math.toIntExact(Math.ceilDiv(total, size)));
+   }
+
+   /** Complete a slice after removing any look-ahead row. */
+   @SuppressWarnings("unchecked")
+   default RESULT expandSlice(List<DATA> content, boolean hasNext)
+   {
+      return (RESULT) new SliceResult<>(content, getOffset(), getLimit(), hasNext);
+   }
+
    /**
     * Expands a list of elements into the result according to the strategy.
     *

@@ -334,6 +334,24 @@ for (Order order : orders) {
 
 ---
 
+## Public DTOs and internal operations
+
+```java
+List<MyEntity> entities = dispatcher.perform(MyEntityQuery.of(true), ResultStrategy.all());
+List<MyEntityDTO> views = dispatcher.perform(new MyEntityQueryDTO(true), ResultStrategy.all());
+```
+
+`MyEntityQuery` extends `AutonomousQuery<MyEntity>` and needs no handler registration.
+`MyEntityQueryDTO` extends `Query<MyEntityDTO>`. The [FMZ Assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers)
+integration lets a `QueryAssembler` serve as the handler of that public DTO. The same pattern works with
+`CommandAssembler` and `VoidCommandAssembler` for command DTOs. Register only the input assembler for
+each public operation and inject its result assembler when required.
+
+`DelegatingQueryHandler` and `DelegatingCommandHandler` receive the current context from the registry.
+Nested calls run through the same interceptors. Query strategies keep paging, sort and result metadata
+during `transformed(...)` mapping. A handler that already limited rows uses `expandPage(content, total)`
+or `expandSlice(content, hasNext)` to avoid applying the offset twice.
+
 ## Advanced Result Strategies and Persistence
 
 To support advanced result strategies and database operations, the [fmz-cqrs-persistence](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence) module was created. It introduces dedicated abstractions:

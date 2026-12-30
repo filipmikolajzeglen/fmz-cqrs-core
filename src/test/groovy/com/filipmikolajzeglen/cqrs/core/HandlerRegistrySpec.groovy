@@ -122,8 +122,8 @@ class HandlerRegistrySpec extends Specification {
       String handle(ParameterizedCommand command) { "ok" }
    }
 
-   static class Child extends MyCommand {}
-   static class Grandchild extends Child {}
+   static class ChildCommand extends MyCommand {}
+   static class GrandchildCommand extends ChildCommand {}
    interface Unrelated<K> {}
    static abstract class GenericHandler<C extends Command<String>> implements Unrelated<OtherCommand>, CommandHandler<C, String> {
       String handle(C command) { 'specific' }
@@ -140,8 +140,8 @@ class HandlerRegistrySpec extends Specification {
       expect:
       registry.get(new MyBaseCommand()) instanceof MyBaseCommandHandler
       registry.get(new MyCommand()).is(specific)
-      registry.get(new Child()).is(specific)
-      registry.get(new Grandchild()).is(specific)
+      registry.get(new ChildCommand()).is(specific)
+      registry.get(new GrandchildCommand()).is(specific)
       registry.get(new OtherCommand()) == null
 
       where:
@@ -176,13 +176,13 @@ class HandlerRegistrySpec extends Specification {
 
    def "reject unreachable handlers for autonomous operations"() {
       when:
-      new DispatcherRegistry([HandlerRegistration.command(SelfHandled, { 'dead' } as CommandHandler)], [])
+      new DispatcherRegistry([HandlerRegistration.command(SelfHandledCommand, { 'dead' } as CommandHandler)], [])
 
       then:
       thrown(IllegalArgumentException)
    }
 
-   static class SelfHandled extends AutonomousCommand<String> {
+   static class SelfHandledCommand extends AutonomousCommand<String> {
       protected String execute(AutonomousCommandContext context) { 'self' }
    }
 }

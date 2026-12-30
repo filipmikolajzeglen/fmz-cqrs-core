@@ -38,7 +38,7 @@ class DispatcherRegistrySpec extends Specification {
       given:
       def handler = new DummyEntityCreateCommandHandler()
       def dispatcher = new DispatcherRegistry([handler], [])
-      def command = new DummyEntityCommandWithoutHandler()
+      def command = new UnhandledDummyEntityCommand()
 
       when:
       dispatcher.execute(command)
@@ -52,7 +52,7 @@ class DispatcherRegistrySpec extends Specification {
       given:
       def handler = new DummyEntityQueryHandler()
       def dispatcher = new DispatcherRegistry([], [handler])
-      def query = new DummyEntityQueryWithoutHandler()
+      def query = new UnhandledDummyEntityQuery()
 
       when:
       dispatcher.perform(query, ResultStrategy.single())
@@ -252,4 +252,31 @@ class DispatcherRegistrySpec extends Specification {
       }
    }
 
+   static class ReadNameCommand extends Command<String> {}
+
+   static class ReadNameCommandHandler implements DelegatingCommandHandler<ReadNameCommand, String> {
+      String handle(AutonomousCommandContext context, ReadNameCommand command) {
+         return context.perform(new DummyEntityQuery(name: 'Test Entity 2'), ResultStrategy.single()).name
+      }
+   }
+
+   def "a contextual command handler can issue a query through the same decorated dispatcher"() {
+      given:
+      def handler = new ReadNameCommandHandler()
+      def registered = explicit ? HandlerRegistration.command(ReadNameCommand, handler) : handler
+      def registry = new DispatcherRegistry([registered], [new DummyEntityQueryHandler()])
+      def calls = []
+      def interceptor = { query, strategy, next ->
+         calls << query.class
+         next.invoke(strategy)
+      } as QueryInterceptor
+      def dispatcher = new DispatcherDecorator(registry, [], [interceptor])
+
+      expect:
+      dispatcher.execute(new ReadNameCommand()) == 'Test Entity 2'
+      calls == [DummyEntityQuery]
+
+      where:
+      explicit << [false, true]
+   }
 }
