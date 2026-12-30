@@ -187,6 +187,12 @@ public class SubAutonomousQuery extends AutonomousQuery<String> {
 
 Autonomous commands and queries are useful for orchestration, chaining, or implementing logic that does not require a separate executor or performer.
 
+## Input values and result cardinality
+
+An autonomous command can resolve a `Choice<Input<Boolean>>` with `active.orDefaultNotNull(Input.of(true))` and pass the resulting input to a query. An explicit `Choice.of(Input.omitted())` skips that filter. Keep `ResultStrategy.optional()` for a result with zero or one element. See the [dispatcher test](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValueOperationsSpec.groovy).
+
+Core uses `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` in tests only. Install it first when building locally. Applications that use the value types directly can declare this dependency themselves.
+
 ## Result Strategies
 
 This library provides several built-in result strategies, each implementing the `ResultStrategy<DATA, RESULT>` interface. You can use them to control how query results are returned and shaped. Below is an overview of each strategy:
