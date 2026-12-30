@@ -1,10 +1,10 @@
 package com.filipmikolajzeglen.cqrs.core;
 
 /**
- * Marker class for all commands in the CQRS pattern.
- * Used to indicate a command object that can be handled by a {@link CommandHandler}.
+ * Marker class for all queries in the CQRS pattern.
+ * Used to indicate a query that can be performed by a {@link QueryPerformer}.
  *
- * @param <TYPE> the result type returned by the command handler
+ * @param <TYPE> the element type of the query result
  */
 public abstract class Query<TYPE>
 {

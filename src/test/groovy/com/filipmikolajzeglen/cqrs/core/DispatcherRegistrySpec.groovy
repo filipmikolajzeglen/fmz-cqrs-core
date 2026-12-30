@@ -6,8 +6,8 @@ class DispatcherRegistrySpec extends Specification {
 
    def "should execute command and return expected result"() {
       given:
-      def handler = new DummyEntityCreateCommandHandler()
-      def dispatcher = new DispatcherRegistry([handler], [])
+      def registration = new DummyEntityCreateCommandExecutor()
+      def dispatcher = new DispatcherRegistry([registration], [])
       def command = new DummyEntityCreateCommand(name: "Test Entity")
 
       when:
@@ -21,8 +21,8 @@ class DispatcherRegistrySpec extends Specification {
 
    def "should perform query and return expected result"() {
       given:
-      def handler = new DummyEntityQueryHandler()
-      def dispatcher = new DispatcherRegistry([], [handler])
+      def registration = new DummyEntityQueryPerformer()
+      def dispatcher = new DispatcherRegistry([], [registration])
       def query = new DummyEntityQuery(name: "Test Entity 2")
 
       when:
@@ -34,32 +34,32 @@ class DispatcherRegistrySpec extends Specification {
       !result.flag
    }
 
-   def "should throw RuntimeException due to lack of handler for command"() {
+   def "should throw RuntimeException due to lack of registration for command"() {
       given:
-      def handler = new DummyEntityCreateCommandHandler()
-      def dispatcher = new DispatcherRegistry([handler], [])
+      def registration = new DummyEntityCreateCommandExecutor()
+      def dispatcher = new DispatcherRegistry([registration], [])
       def command = new UnhandledDummyEntityCommand()
 
       when:
       dispatcher.execute(command)
 
       then:
-      def e = thrown(NoHandlerException)
-      e.getMessage() == "No handler for command class ${command.getClass().name}"
+      def e = thrown(UnregisteredOperationException)
+      e.getMessage() == "No executor for command class ${command.getClass().name}"
    }
 
-   def "should throw RuntimeException due to lack of handler for query"() {
+   def "should throw RuntimeException due to lack of registration for query"() {
       given:
-      def handler = new DummyEntityQueryHandler()
-      def dispatcher = new DispatcherRegistry([], [handler])
+      def registration = new DummyEntityQueryPerformer()
+      def dispatcher = new DispatcherRegistry([], [registration])
       def query = new UnhandledDummyEntityQuery()
 
       when:
       dispatcher.perform(query, ResultStrategy.single())
 
       then:
-      def e = thrown(NoHandlerException)
-      e.getMessage() == "No handler for query class ${query.getClass().name}"
+      def e = thrown(UnregisteredOperationException)
+      e.getMessage() == "No performer for query class ${query.getClass().name}"
    }
 
    def "should execute autonomous command using AutonomousCommandContext"() {
@@ -112,8 +112,8 @@ class DispatcherRegistrySpec extends Specification {
 
    def "should perform query and return paginated list result"() {
       given:
-      def handler = new MultiEntityQueryHandler()
-      def dispatcher = new DispatcherRegistry([], [handler])
+      def registration = new MultiEntityQueryPerformer()
+      def dispatcher = new DispatcherRegistry([], [registration])
       def query = new MultiEntityQuery()
 
       when:
@@ -126,8 +126,8 @@ class DispatcherRegistrySpec extends Specification {
 
    def "should perform query and return optional result"() {
       given:
-      def handler = new OptionalEntityQueryHandler()
-      def dispatcher = new DispatcherRegistry([], [handler])
+      def registration = new OptionalEntityQueryPerformer()
+      def dispatcher = new DispatcherRegistry([], [registration])
       def query = new OptionalEntityQuery()
 
       when:
@@ -140,8 +140,8 @@ class DispatcherRegistrySpec extends Specification {
 
    def "should perform query and return paged result"() {
       given:
-      def handler = new MultiEntityQueryHandler()
-      def dispatcher = new DispatcherRegistry([], [handler])
+      def registration = new MultiEntityQueryPerformer()
+      def dispatcher = new DispatcherRegistry([], [registration])
       def query = new MultiEntityQuery()
 
       when:
@@ -161,8 +161,8 @@ class DispatcherRegistrySpec extends Specification {
 
    def "should perform query and return sliced result"() {
       given:
-      def handler = new MultiEntityQueryHandler()
-      def dispatcher = new DispatcherRegistry([], [handler])
+      def registration = new MultiEntityQueryPerformer()
+      def dispatcher = new DispatcherRegistry([], [registration])
       def query = new MultiEntityQuery()
 
       when:
@@ -228,9 +228,9 @@ class DispatcherRegistrySpec extends Specification {
 
    class MultiEntityQuery extends Query<DummyEntity> {}
 
-   class MultiEntityQueryHandler implements QueryHandler<MultiEntityQuery, DummyEntity> {
+   class MultiEntityQueryPerformer implements QueryPerformer<MultiEntityQuery, DummyEntity> {
       @Override
-      <PAGE> PAGE handle(MultiEntityQuery query, ResultStrategy<DummyEntity, PAGE> pagination) {
+      <PAGE> PAGE perform(MultiEntityQuery query, ResultStrategy<DummyEntity, PAGE> pagination) {
          def entities = [
                DummyEntity.of(1L, "Entity 1", true),
                DummyEntity.of(2L, "Entity 2", false),
@@ -245,26 +245,26 @@ class DispatcherRegistrySpec extends Specification {
 
    class OptionalEntityQuery extends Query<DummyEntity> {}
 
-   class OptionalEntityQueryHandler implements QueryHandler<OptionalEntityQuery, DummyEntity> {
+   class OptionalEntityQueryPerformer implements QueryPerformer<OptionalEntityQuery, DummyEntity> {
       @Override
-      <PAGE> PAGE handle(OptionalEntityQuery query, ResultStrategy<DummyEntity, PAGE> pagination) {
+      <PAGE> PAGE perform(OptionalEntityQuery query, ResultStrategy<DummyEntity, PAGE> pagination) {
          return pagination.expandSingle(DummyEntity.of(1L, "Optional Entity", true))
       }
    }
 
    static class ReadNameCommand extends Command<String> {}
 
-   static class ReadNameCommandHandler implements DelegatingCommandHandler<ReadNameCommand, String> {
-      String handle(AutonomousCommandContext context, ReadNameCommand command) {
+   static class ReadNameCommandExecutor implements DelegatingCommandExecutor<ReadNameCommand, String> {
+      String execute(AutonomousCommandContext context, ReadNameCommand command) {
          return context.perform(new DummyEntityQuery(name: 'Test Entity 2'), ResultStrategy.single()).name
       }
    }
 
-   def "a contextual command handler can issue a query through the same decorated dispatcher"() {
+   def "a contextual command executor can issue a query through the same decorated dispatcher"() {
       given:
-      def handler = new ReadNameCommandHandler()
-      def registered = explicit ? HandlerRegistration.command(ReadNameCommand, handler) : handler
-      def registry = new DispatcherRegistry([registered], [new DummyEntityQueryHandler()])
+      def registration = new ReadNameCommandExecutor()
+      def registered = explicit ? OperationRegistration.command(ReadNameCommand, registration) : registration
+      def registry = new DispatcherRegistry([registered], [new DummyEntityQueryPerformer()])
       def calls = []
       def interceptor = { query, strategy, next ->
          calls << query.class

@@ -9,52 +9,52 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
-/** Resolve handlers by operation class, independently of registration order and previous lookups. */
-class HandlerRegistry<KEY, TYPE>
+/** Resolve bindings by operation class, independently of registration order and previous lookups. */
+class OperationRegistry<KEY, TYPE>
 {
    private final Map<Class<?>, TYPE> definitions;
-   private final Map<Class<?>, TYPE> handlers = new ConcurrentHashMap<>();
+   private final Map<Class<?>, TYPE> bindings = new ConcurrentHashMap<>();
 
-   HandlerRegistry(List<TYPE> handlerList, Class<?> baseClass)
+   OperationRegistry(List<TYPE> registrations, Class<?> baseClass)
    {
-      this(handlerList, baseClass, Object::getClass);
+      this(registrations, baseClass, Object::getClass);
    }
 
-   HandlerRegistry(List<TYPE> handlerList, Class<?> baseClass, Function<Object, Class<?>> targetClass)
+   OperationRegistry(List<TYPE> registrations, Class<?> baseClass, Function<Object, Class<?>> targetClass)
    {
-      Class<?> contract = baseClass == Command.class ? CommandHandler.class : QueryHandler.class;
-      for (TYPE handler : handlerList)
+      Class<?> contract = baseClass == Command.class ? CommandExecutor.class : QueryPerformer.class;
+      for (TYPE binding : registrations)
       {
-         Class<?> implementation = targetClass.apply(handler);
-         Class<?> key = handler instanceof HandlerRegistration.Bound bound
+         Class<?> implementation = targetClass.apply(binding);
+         Class<?> key = binding instanceof OperationRegistration.Bound bound
                ? bound.type() : resolve(implementation, contract, Map.of());
          if (key == null || !baseClass.isAssignableFrom(key))
          {
-            throw new IllegalArgumentException("Cannot determine handled type for handler " + implementation.getName()
-                  + ". Use HandlerRegistration to supply an explicit key.");
+            throw new IllegalArgumentException("Cannot determine operation type for " + implementation.getName()
+                  + ". Use OperationRegistration to supply an explicit key.");
          }
          if (AutonomousCommand.class.isAssignableFrom(key) || AutonomousQuery.class.isAssignableFrom(key))
          {
             throw new IllegalArgumentException("Autonomous operation already handles itself: " + key.getName());
          }
-         TYPE previous = handlers.putIfAbsent(key, handler);
+         TYPE previous = bindings.putIfAbsent(key, binding);
          if (previous != null)
          {
-            throw new IllegalArgumentException("Duplicate handlers for " + key.getName() + ": "
+            throw new IllegalArgumentException("Duplicate bindings for " + key.getName() + ": "
                   + targetClass.apply(previous).getName() + " and " + implementation.getName());
          }
       }
-      definitions = Map.copyOf(handlers);
+      definitions = Map.copyOf(bindings);
    }
 
-   Map<Class<?>, TYPE> getHandlers()
+   Map<Class<?>, TYPE> getRegistrations()
    {
-      return Map.copyOf(handlers);
+      return Map.copyOf(bindings);
    }
 
    TYPE get(KEY instance)
    {
-      return handlers.computeIfAbsent(instance.getClass(), this::findNearest);
+      return bindings.computeIfAbsent(instance.getClass(), this::findNearest);
    }
 
    private TYPE findNearest(Class<?> type)
@@ -62,10 +62,10 @@ class HandlerRegistry<KEY, TYPE>
       // Both operation roots are classes, so the superclass chain gives a unique closest match.
       for (Class<?> parent = type.getSuperclass(); parent != null; parent = parent.getSuperclass())
       {
-         TYPE handler = definitions.get(parent);
-         if (handler != null)
+         TYPE binding = definitions.get(parent);
+         if (binding != null)
          {
-            return handler;
+            return binding;
          }
       }
       return null;

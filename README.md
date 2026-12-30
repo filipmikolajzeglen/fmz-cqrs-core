@@ -1,10 +1,10 @@
 # FMZ CQRS Core
 
-**FMZ CQRS Core** is a lightweight Java framework implementing the Command Query Responsibility Segregation (CQRS) pattern. It provides abstractions for commands, queries, handlers, dispatchers, and various result strategies. The framework allows you to separate the responsibility of modifying state (commands) from reading state (queries), enabling clean architecture, testability, and scalability.
+**FMZ CQRS Core** is a lightweight Java framework implementing the Command Query Responsibility Segregation (CQRS) pattern. It provides abstractions for commands, queries, executors, performers, dispatchers, and various result strategies. The framework allows you to separate the responsibility of modifying state (commands) from reading state (queries), enabling clean architecture, testability, and scalability.
 
 ## Overview
 
-The CQRS pattern divides the system into two parts: **commands** (write operations) and **queries** (read operations). Each command or query is represented as a class. Handlers are responsible for processing these objects. The `Dispatcher` is the central interface for executing commands and performing queries. The framework supports interceptors for cross-cutting concerns such as logging or transactions.
+The CQRS pattern divides the system into two parts: **commands** (write operations) and **queries** (read operations). Each command or query is represented as a class. Executors and performers are responsible for processing these objects. The `Dispatcher` is the central interface for executing commands and performing queries. The framework supports interceptors for cross-cutting concerns such as logging or transactions.
 
 In this CQRS implementation, commands and queries are further divided into two types: **business** and **resource-interacting**. Business commands and queries are always autonomous—they encapsulate business logic and orchestrate other commands or queries, but do not interact directly with external resources. Resource-interacting commands and queries are designed to do the minimal work necessary: they simply accept arguments in their constructor and execute their method, typically to interact with a database or external service. Autonomous commands can execute other commands and queries, while autonomous queries are restricted to invoking only other queries.
 
@@ -58,21 +58,21 @@ repositories {
 
 Without this, Maven or Gradle will not be able to download dependencies from the GitHub repository.
 
-## Handler Registration in Spring and Micronaut
+## Operation Registration in Spring and Micronaut
 
-Handler registration is automatic when using the following integration modules:
+Operation registration is automatic when using the following integration modules:
 
 - [fmz-cqrs-spring](https://github.com/filipmikolajzeglen/fmz-cqrs-spring) for Spring Boot applications
 - [fmz-cqrs-micronaut](https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut) for Micronaut applications
 
-With these modules, all command and query handlers are discovered and registered automatically via dependency injection. You do not need to manually provide handler lists to the dispatcher.
+With these modules, all command executors and query performers are discovered and registered automatically via dependency injection. You do not need to manually provide lists of registrations to the dispatcher.
 
-### Handler resolution and nested calls
+### Operation resolution and nested calls
 
-The exact operation class wins, followed by its nearest registered superclass. Duplicate keys and explicit handlers
+The exact operation class wins, followed by its nearest registered superclass. Duplicate keys and explicit bindings
 for autonomous operations fail at startup. The registry resolves inherited generic contracts. For erased types,
-register the wrapper as the handler, for example `HandlerRegistration.command(CreateOrder.class, service::create)`
-or `HandlerRegistration.query(FindOrders.class, queryHandler)`.
+register the wrapper, for example `OperationRegistration.command(CreateOrderCommand.class, service::create)`
+or `OperationRegistration.query(FindOrdersQuery.class, queryPerformer)`.
 
 With the built-in `DispatcherDecorator` and `DispatcherRegistry`, every nested autonomous call runs through the
 interceptors again. Keep authorization checks per operation. Guard interceptors that dispatch work of their own
@@ -90,11 +90,11 @@ public class UserCreateCommand extends Command<User> {
 }
 ```
 
-**Define a command handler:**
+**Define a command executor:**
 ```java
-public class UserCreateCommandHandler implements CommandHandler<UserCreateCommand, User> {
+public class UserCreateCommandExecutor implements CommandExecutor<UserCreateCommand, User> {
    @Override
-   public User handle(UserCreateCommand command) {
+   public User execute(UserCreateCommand command) {
       return new User(command.name);
    }
 }
@@ -110,22 +110,22 @@ public class UserQuery extends Query<User> {
 }
 ```
 
-**Define a query handler:**
+**Define a query performer:**
 ```java
-public class UserQueryHandler implements QueryHandler<UserQuery, User> {
+public class UserQueryPerformer implements QueryPerformer<UserQuery, User> {
    @Override
-   public <RESULT> RESULT handle(UserQuery query, ResultStrategy<User, RESULT> resultStrategy) {
+   public <RESULT> RESULT perform(UserQuery query, ResultStrategy<User, RESULT> resultStrategy) {
       User user = findUserByName(query.name);
       return resultStrategy.expandSingle(user);
    }
 }
 ```
 
-**Register handlers and use the dispatcher:**
+**Register executors and performers and use the dispatcher:**
 ```java
-List<CommandHandler<?, ?>> commandHandlers = List.of(new UserCreateCommandHandler());
-List<QueryHandler<?, ?>> queryHandlers = List.of(new UserQueryHandler());
-Dispatcher dispatcher = new DispatcherRegistry(commandHandlers, queryHandlers);
+List<CommandExecutor<?, ?>> commandExecutors = List.of(new UserCreateCommandExecutor());
+List<QueryPerformer<?, ?>> queryPerformers = List.of(new UserQueryPerformer());
+Dispatcher dispatcher = new DispatcherRegistry(commandExecutors, queryPerformers);
 
 User created = dispatcher.execute(new UserCreateCommand("Alice"));
 User found = dispatcher.perform(new UserQuery("Alice"), ResultStrategy.single());
@@ -135,7 +135,7 @@ You can also use interceptors for logging or transactions by wrapping the dispat
 
 ## Autonomous Commands and Queries
 
-FMZ CQRS Core supports **Autonomous Commands** and **Autonomous Queries**. These are special types of commands and queries that can execute logic independently, without requiring a handler. They can also chain other commands and queries internally.
+FMZ CQRS Core supports **Autonomous Commands** and **Autonomous Queries**. These are special types of commands and queries that can execute logic independently, without a separate executor or performer. They can also chain other commands and queries internally.
 
 **Autonomous Command Example:**
 ```java
@@ -185,7 +185,7 @@ public class SubAutonomousQuery extends AutonomousQuery<String> {
 }
 ```
 
-Autonomous commands and queries are useful for orchestration, chaining, or implementing logic that does not require a dedicated handler.
+Autonomous commands and queries are useful for orchestration, chaining, or implementing logic that does not require a separate executor or performer.
 
 ## Result Strategies
 
@@ -249,7 +249,7 @@ This library provides several built-in result strategies, each implementing the 
 
 Pages are zero-based. In memory, call `expand` once on the complete sorted list. The two-argument factory
 derives the total from its length. The three-argument overload still accepts an explicit in-memory total.
-A database handler returns a complete `PagedResult` with its own count. Page sizes must be positive and
+A database performer returns a complete `PagedResult` with its own count. Page sizes must be positive and
 offsets must fit an `int`. Slice limits must also leave room for one look-ahead row.
 Create a new ordered strategy for each operation because the ordering methods mutate it.
 
@@ -329,7 +329,7 @@ for (Order order : orders) {
 
 ### Notes
 
-- Sorting is declarative — it is up to the handler implementation or persistence layer to interpret and apply the sorting according to the specified fields.
+- Sorting is declarative — it is up to the query performer or persistence layer to interpret and apply the sorting according to the specified fields.
 - If you do not declare any sorting, results may be returned in any order.
 
 ---
@@ -341,15 +341,15 @@ List<MyEntity> entities = dispatcher.perform(MyEntityQuery.of(true), ResultStrat
 List<MyEntityDTO> views = dispatcher.perform(new MyEntityQueryDTO(true), ResultStrategy.all());
 ```
 
-`MyEntityQuery` extends `AutonomousQuery<MyEntity>` and needs no handler registration.
+`MyEntityQuery` extends `AutonomousQuery<MyEntity>` and needs no performer registration.
 `MyEntityQueryDTO` extends `Query<MyEntityDTO>`. The [FMZ Assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers)
-integration lets a `QueryAssembler` serve as the handler of that public DTO. The same pattern works with
+integration lets a `QueryAssembler` serve as the performer of that public DTO. The same pattern works with
 `CommandAssembler` and `VoidCommandAssembler` for command DTOs. Register only the input assembler for
 each public operation and inject its result assembler when required.
 
-`DelegatingQueryHandler` and `DelegatingCommandHandler` receive the current context from the registry.
+`DelegatingQueryPerformer` and `DelegatingCommandExecutor` receive the current context from the registry.
 Nested calls run through the same interceptors. Query strategies keep paging, sort and result metadata
-during `transformed(...)` mapping. A handler that already limited rows uses `expandPage(content, total)`
+during `transformed(...)` mapping. A performer that already limited rows uses `expandPage(content, total)`
 or `expandSlice(content, hasNext)` to avoid applying the offset twice.
 
 ## Advanced Result Strategies and Persistence

@@ -3,7 +3,7 @@ package com.filipmikolajzeglen.cqrs.core;
 import java.util.List;
 import java.util.NoSuchElementException;
 
-class DummyEntityQueryHandler implements QueryHandler<DummyEntityQuery, DummyEntity>
+class DummyEntityQueryPerformer implements QueryPerformer<DummyEntityQuery, DummyEntity>
 {
    List<DummyEntity> inMemoryEntities = List.of(
          DummyEntity.of(1L, "Test Entity 1", true),
@@ -13,7 +13,7 @@ class DummyEntityQueryHandler implements QueryHandler<DummyEntityQuery, DummyEnt
    );
 
    @Override
-   public <PAGE> PAGE handle(DummyEntityQuery query, ResultStrategy<DummyEntity, PAGE> resultStrategy)
+   public <PAGE> PAGE perform(DummyEntityQuery query, ResultStrategy<DummyEntity, PAGE> resultStrategy)
    {
       var entity = inMemoryEntities.stream()
             .filter(e -> e.name.equals(query.getName()))

@@ -212,7 +212,7 @@ public interface ResultStrategy<DATA, RESULT>
       return new FirstResultStrategy<>();
    }
 
-   /** Page a complete in-memory list or request a page and its count from a database handler. */
+   /** Page a complete in-memory list or request a page and its count from a database performer. */
    static <TYPE> OrderedResultStrategy<TYPE, PagedResult<TYPE>> paged(int page, int size)
    {
       return new PagedResultStrategy<>(page, size);

@@ -5,7 +5,7 @@ package com.filipmikolajzeglen.cqrs.core;
  * Used for advanced scenarios where query logic requires access to the dispatcher.
  * This type of query may invoke other queries, but cannot interact with external resources.
  *
- * @param <TYPE> the result type returned by the command
+ * @param <TYPE> the element type of the query result
  */
 public abstract class AutonomousQuery<TYPE> extends Query<TYPE>
 {

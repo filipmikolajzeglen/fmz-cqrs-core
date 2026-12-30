@@ -4,30 +4,30 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * Default implementation of {@link Dispatcher} that uses handler registries
+ * Default implementation of {@link Dispatcher} that uses operation registries
  * to resolve and execute commands and queries.
  */
 @SuppressWarnings("unchecked")
 public class DispatcherRegistry implements Dispatcher
 {
-   private final HandlerRegistry<Command<?>, CommandHandler<?, ?>> commandHandlers;
-   private final HandlerRegistry<Query<?>, QueryHandler<?, ?>> queryHandlers;
+   private final OperationRegistry<Command<?>, CommandExecutor<?, ?>> commandExecutors;
+   private final OperationRegistry<Query<?>, QueryPerformer<?, ?>> queryPerformers;
 
-   public DispatcherRegistry(List<CommandHandler<?, ?>> commandHandlers, List<QueryHandler<?, ?>> queryHandlers)
+   public DispatcherRegistry(List<CommandExecutor<?, ?>> commandExecutors, List<QueryPerformer<?, ?>> queryPerformers)
    {
-      this(commandHandlers, queryHandlers, Object::getClass);
+      this(commandExecutors, queryPerformers, Object::getClass);
    }
 
-   /** Resolve metadata against a proxy target class while retaining the actual managed handler. */
-   public DispatcherRegistry(List<CommandHandler<?, ?>> commandHandlers, List<QueryHandler<?, ?>> queryHandlers,
+   /** Resolve metadata against a proxy target class while retaining the actual managed instance. */
+   public DispatcherRegistry(List<CommandExecutor<?, ?>> commandExecutors, List<QueryPerformer<?, ?>> queryPerformers,
          Function<Object, Class<?>> targetClass)
    {
-      this.commandHandlers = new HandlerRegistry<>(commandHandlers, Command.class, targetClass);
-      this.queryHandlers = new HandlerRegistry<>(queryHandlers, Query.class, targetClass);
+      this.commandExecutors = new OperationRegistry<>(commandExecutors, Command.class, targetClass);
+      this.queryPerformers = new OperationRegistry<>(queryPerformers, Query.class, targetClass);
    }
 
    /**
-    * Executes the given command using the appropriate handler or autonomous context.
+    * Executes the given command using the appropriate executor or autonomous context.
     */
    @Override
    public <COMMAND extends Command<? extends TYPE>, TYPE> TYPE execute(COMMAND command)
@@ -41,20 +41,20 @@ public class DispatcherRegistry implements Dispatcher
       {
          return ((AutonomousCommand<TYPE>) command).execute(new AutonomousCommandContext(root));
       }
-      CommandHandler<COMMAND, TYPE> handler = (CommandHandler<COMMAND, TYPE>) commandHandlers.get(command);
-      if (handler == null)
+      CommandExecutor<COMMAND, TYPE> executor = (CommandExecutor<COMMAND, TYPE>) commandExecutors.get(command);
+      if (executor == null)
       {
-         throw NoHandlerException.of(command);
+         throw UnregisteredOperationException.of(command);
       }
-      if (handler instanceof DelegatingCommandHandler<COMMAND, TYPE> delegating)
+      if (executor instanceof DelegatingCommandExecutor<COMMAND, TYPE> delegating)
       {
-         return delegating.handle(new AutonomousCommandContext(root), command);
+         return delegating.execute(new AutonomousCommandContext(root), command);
       }
-      return handler.handle(command);
+      return executor.execute(command);
    }
 
    /**
-    * Performs the given query using the appropriate handler or autonomous context.
+    * Performs the given query using the appropriate performer or autonomous context.
     */
    @Override
    public <QUERY extends Query<? extends TYPE>, TYPE, RESULT> RESULT perform(QUERY query, ResultStrategy<TYPE, RESULT> resultStrategy)
@@ -69,15 +69,15 @@ public class DispatcherRegistry implements Dispatcher
       {
          return ((AutonomousQuery<TYPE>) query).perform(new AutonomousQueryContext(root), resultStrategy);
       }
-      QueryHandler<QUERY, TYPE> handler = (QueryHandler<QUERY, TYPE>) queryHandlers.get(query);
-      if (handler == null)
+      QueryPerformer<QUERY, TYPE> performer = (QueryPerformer<QUERY, TYPE>) queryPerformers.get(query);
+      if (performer == null)
       {
-         throw NoHandlerException.of(query);
+         throw UnregisteredOperationException.of(query);
       }
-      if (handler instanceof DelegatingQueryHandler<QUERY, TYPE> delegating)
+      if (performer instanceof DelegatingQueryPerformer<QUERY, TYPE> delegating)
       {
-         return delegating.handle(new AutonomousQueryContext(root), query, resultStrategy);
+         return delegating.perform(new AutonomousQueryContext(root), query, resultStrategy);
       }
-      return handler.handle(query, resultStrategy);
+      return performer.perform(query, resultStrategy);
    }
 }

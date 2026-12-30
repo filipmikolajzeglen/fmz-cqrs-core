@@ -114,7 +114,7 @@ class PagedResultStrategySpec extends Specification {
       result.totalPages == 3
    }
 
-   def "reject invalid page and slice requests before executing a handler"() {
+   def "reject invalid page and slice requests before executing a registration"() {
       when:
       request()
 

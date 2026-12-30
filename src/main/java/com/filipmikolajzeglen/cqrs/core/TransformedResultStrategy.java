@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
-/** Delegate reduction to the requested strategy and keep mapping inside the handler invocation. */
+/** Delegate reduction to the requested strategy and keep mapping inside the performer invocation. */
 final class TransformedResultStrategy<S, T, R> implements OrderedResultStrategy<S, R>
 {
    private final ResultStrategy<T, R> target;

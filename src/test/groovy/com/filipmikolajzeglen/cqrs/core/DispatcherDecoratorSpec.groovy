@@ -8,8 +8,8 @@ class DispatcherDecoratorSpec extends Specification {
    def "should log execution of command"() {
       given:
       def logCaptor = LogCaptor.forClass(LoggingCommandInterceptor)
-      def handler = new DummyEntityCreateCommandHandler()
-      def dispatcher = new DispatcherDecorator(new DispatcherRegistry([handler], []), [new LoggingCommandInterceptor()], [])
+      def registration = new DummyEntityCreateCommandExecutor()
+      def dispatcher = new DispatcherDecorator(new DispatcherRegistry([registration], []), [new LoggingCommandInterceptor()], [])
       def command = new DummyEntityCreateCommand(name: "Test Entity")
 
       when:
@@ -24,8 +24,8 @@ class DispatcherDecoratorSpec extends Specification {
    def "should log execution of query"() {
       given:
       def logCaptor = LogCaptor.forClass(LoggingQueryInterceptor)
-      def handler = new DummyEntityQueryHandler()
-      def dispatcher = new DispatcherDecorator(new DispatcherRegistry([], [handler]), [], [new LoggingQueryInterceptor()])
+      def registration = new DummyEntityQueryPerformer()
+      def dispatcher = new DispatcherDecorator(new DispatcherRegistry([], [registration]), [], [new LoggingQueryInterceptor()])
       def query = new DummyEntityQuery(name: "Test Entity 1")
 
       when:
