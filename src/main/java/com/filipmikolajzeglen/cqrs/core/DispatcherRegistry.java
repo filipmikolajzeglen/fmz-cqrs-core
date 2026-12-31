@@ -1,6 +1,7 @@
 package com.filipmikolajzeglen.cqrs.core;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -10,6 +11,7 @@ import java.util.function.Function;
 @SuppressWarnings("unchecked")
 public class DispatcherRegistry implements Dispatcher
 {
+   private final ExecutionContextProvider contexts;
    private final OperationRegistry<Command<?>, CommandExecutor<?, ?>> commandExecutors;
    private final OperationRegistry<Query<?>, QueryPerformer<?, ?>> queryPerformers;
 
@@ -22,8 +24,21 @@ public class DispatcherRegistry implements Dispatcher
    public DispatcherRegistry(List<CommandExecutor<?, ?>> commandExecutors, List<QueryPerformer<?, ?>> queryPerformers,
          Function<Object, Class<?>> targetClass)
    {
+      this(commandExecutors, queryPerformers, targetClass, new ExecutionContextProvider());
+   }
+
+   public DispatcherRegistry(List<CommandExecutor<?, ?>> commandExecutors, List<QueryPerformer<?, ?>> queryPerformers,
+         Function<Object, Class<?>> targetClass, ExecutionContextProvider contexts)
+   {
+      this.contexts = Objects.requireNonNull(contexts, "contexts");
       this.commandExecutors = new OperationRegistry<>(commandExecutors, Command.class, targetClass);
       this.queryPerformers = new OperationRegistry<>(queryPerformers, Query.class, targetClass);
+   }
+
+   @Override
+   public ExecutionContextProvider contexts()
+   {
+      return contexts;
    }
 
    /**

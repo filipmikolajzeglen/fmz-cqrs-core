@@ -1,27 +1,38 @@
 package com.filipmikolajzeglen.cqrs.core;
 
+import java.util.Optional;
+
 import lombok.RequiredArgsConstructor;
 
-/**
- * Context for performing autonomous queries.
- * Provides access to the dispatcher for chaining queries.
- */
+/** Read-only operations and typed metadata for autonomous queries and delegating performers. */
 @RequiredArgsConstructor
 public class AutonomousQueryContext
 {
-   private final Dispatcher dispatcher;
+   final Dispatcher dispatcher;
 
-   /**
-    * Performs a query with a result strategy using the dispatcher.
-    *
-    * @param query the query to perform
-    * @param resultStrategy the result strategy
-    * @param <TYPE> the element type
-    * @param <RESULT> the result type
-    * @return the result
-    */
-   public <TYPE, RESULT> RESULT perform(Query<TYPE> query, ResultStrategy<TYPE, RESULT> resultStrategy)
+   public ExecutionContext executionContext()
    {
-      return dispatcher.perform(query, resultStrategy);
+      return dispatcher.executionContext();
+   }
+
+   public <T> Optional<T> find(ContextKey<T> key)
+   {
+      return executionContext().find(key);
+   }
+
+   public <T> T require(ContextKey<T> key)
+   {
+      return executionContext().require(key);
+   }
+
+   /** Bind an override for a nested read. The caller's context remains unchanged. */
+   public <T> AutonomousQueryContext with(ContextKey<T> key, T value)
+   {
+      return new AutonomousQueryContext(dispatcher.withContext(executionContext().with(key, value)));
+   }
+
+   public <T, R> R perform(Query<T> query, ResultStrategy<T, R> strategy)
+   {
+      return dispatcher.perform(query, strategy);
    }
 }

@@ -39,7 +39,7 @@ class DispatcherDecoratorSpec extends Specification {
 
    def "should invoke next command in chain"() {
       given:
-      def interceptor = new TransactionalCommandInterceptor()
+      def interceptor = new TransactionalCommandInterceptor(new ExecutionContextProvider())
       def command = Stub(Command)
       def invocation = Mock(CommandInvocation)
 

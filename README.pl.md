@@ -152,6 +152,47 @@ public class SubAutonomousQuery extends AutonomousQuery<String> {
 
 Komenda może rozstrzygnąć `Choice<Input<Boolean>>` przez `active.orDefaultNotNull(Input.of(true))`. Jawne `Choice.of(Input.omitted())` pomija filtr. `ResultStrategy.optional()` opisuje wynik zawierający zero lub jeden element. Zobacz [ValueOperationsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValueOperationsSpec.groovy).
 
+## Kontekst wykonania
+
+`ExecutionContext` to niezmienny zestaw metadanych. `AutonomousQueryContext` umożliwia odczyty. `AutonomousCommandContext` dodaje wykonywanie komend i `afterCommit`. Oba udostępniają te same metadane. Dotychczasowe wywołania `dispatcher.execute(command)` i `dispatcher.perform(query, strategy)` dalej działają.
+
+Zdefiniuj klucze w jednym miejscu. `ContextKey.of` jest lokalny dla operacji synchronicznych. `ContextKey.forAfterCommit` dodatkowo udostępnia wartość po zatwierdzeniu transakcji.
+
+```java
+static final ContextKey<UUID> CORRELATION_ID = ContextKey.forAfterCommit("correlationId", UUID.class);
+static final ContextKey<Locale> LOCALE = ContextKey.of("locale", Locale.class);
+```
+
+Przekaż kontekst na wejściu do aplikacji. Tutaj `requestId` ma typ UUID. Utworzenie dispatchera z przypisanym kontekstem zaczyna wpływać na wątek dopiero w chwili wywołania operacji.
+
+```java
+var execution = ExecutionContext.empty()
+      .with(CORRELATION_ID, requestId)
+      .with(LOCALE, Locale.ENGLISH);
+
+var result = dispatcher.withContext(execution).execute(command);
+var rows = dispatcher.withContext(execution).perform(query, ResultStrategy.all());
+```
+
+W operacji autonomicznej, delegującym executorze lub performerze `with` tworzy kontekst dla wywołania wewnętrznego. Pozostałe klucze są dziedziczone. Po powrocie lub wyjątku znów obowiązuje język operacji nadrzędnej.
+
+```java
+UUID correlation = context.require(CORRELATION_ID);
+Locale locale = context.find(LOCALE).orElse(Locale.ROOT);
+var translated = context.with(LOCALE, Locale.GERMAN)
+      .perform(query, ResultStrategy.all());
+```
+
+- W razie braku klucza `find` zwraca `Optional.empty()`, a `require` zgłasza `NoSuchElementException`. Wartość `null`, typ prosty klucza i sprzeczne definicje typu lub zasad przekazania pod tą samą nazwą powodują błąd. Zmiana wartości tworzy nowy kontekst. Używaj niezmiennych typów, ponieważ kontekst przechowuje referencje.
+- `withContext(snapshot)` ustawia dokładnie przekazany zestaw przed pierwszym interceptorem. Aby zachować pozostałe klucze, użyj `dispatcher.executionContext().with(key, value)`. Wstrzyknięty dispatcher, assemblery DTO i zagnieżdżone operacje widzą bieżący zakres na tym samym wątku. Niezależny rejestr domyślnie otrzymuje osobnego dostawcę kontekstu.
+- Większy fragment kodu można objąć przez `dispatcher.contexts().callWith(snapshot, supplier)` lub `runWith(snapshot, action)`. Do singletonu wstrzyknij `ExecutionContextProvider` i odczytuj `current()` podczas wywołania. Nie przechowuj danych żądania w polach beana.
+- Akcja `afterCommit` widzi **tylko jawnie dopuszczone klucze z chwili rejestracji**, nawet po zamknięciu zakresu wewnętrznego lub przy późniejszym zatwierdzeniu transakcji zewnętrznej. Poprzedni kontekst wraca także po błędzie akcji. Lambda, która sama przechwytuje cały kontekst, zachowuje go niezależnie od filtrowania. Unikaj przechwytywania sekretów i zarządzanych encji.
+- Kontekst nie nadaje uprawnień i nie omija blokad zapytań. Nie przechodzi automatycznie do innych wątków, Outboxa, Inboxa ani Kafki. Dane biznesowe i trwałe pola zdarzeń przekazuj jawnie.
+
+**Integracja ręczna.** Własne implementacje `Dispatcher` muszą zaimplementować `contexts()`. Konstruktor `TransactionalCommandInterceptor` przyjmuje teraz `ExecutionContextProvider`. Przekaż tę samą instancję, którą zwraca `registry.contexts()`. Rejestr możesz zbudować przez `new DispatcherRegistry(commands, queries, Object::getClass, provider)`. Spring i Micronaut konfigurują te zależności automatycznie.
+
+Zobacz [ExecutionContextSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ExecutionContextSpec.groovy) i [AfterCommitSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/AfterCommitSpec.groovy).
+
 ## Czy zapytanie może uruchomić komendę?
 
 Podczas wykonywania zapytania FMZ odrzuca `dispatcher.execute(command)`, nawet gdy performer ma bezpośrednio wstrzyknięty `Dispatcher`. Zasada obejmuje zapytania zarejestrowane i autonomiczne, interceptory oraz mapowanie DTO. Działa również bez menedżera transakcji.

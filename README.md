@@ -152,6 +152,47 @@ public class SubAutonomousQuery extends AutonomousQuery<String> {
 
 An autonomous command can resolve a `Choice<Input<Boolean>>` with `active.orDefaultNotNull(Input.of(true))`. An explicit `Choice.of(Input.omitted())` skips the filter. `ResultStrategy.optional()` describes a result with zero or one element. See [ValueOperationsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValueOperationsSpec.groovy).
 
+## Execution context
+
+`ExecutionContext` is an immutable snapshot of metadata. `AutonomousQueryContext` exposes reads. `AutonomousCommandContext` adds commands and `afterCommit`. The same metadata is available through both APIs. The original `dispatcher.execute(command)` and `dispatcher.perform(query, strategy)` calls still work.
+
+Define keys once. `ContextKey.of` is local to synchronous work. `ContextKey.forAfterCommit` also makes the value available to callbacks.
+
+```java
+static final ContextKey<UUID> CORRELATION_ID = ContextKey.forAfterCommit("correlationId", UUID.class);
+static final ContextKey<Locale> LOCALE = ContextKey.of("locale", Locale.class);
+```
+
+Pass a snapshot at the application boundary. Here `requestId` is a UUID. Creating a scoped dispatcher does not install any state until an operation starts.
+
+```java
+var execution = ExecutionContext.empty()
+      .with(CORRELATION_ID, requestId)
+      .with(LOCALE, Locale.ENGLISH);
+
+var result = dispatcher.withContext(execution).execute(command);
+var rows = dispatcher.withContext(execution).perform(query, ResultStrategy.all());
+```
+
+Inside an autonomous operation or delegating executor or performer, `with` derives a snapshot for a nested operation. Other keys are inherited. The enclosing locale is restored on return or failure.
+
+```java
+UUID correlation = context.require(CORRELATION_ID);
+Locale locale = context.find(LOCALE).orElse(Locale.ROOT);
+var translated = context.with(LOCALE, Locale.GERMAN)
+      .perform(query, ResultStrategy.all());
+```
+
+- `find` returns `Optional.empty()` for a missing key. `require` throws `NoSuchElementException`. Null values, primitive key types and conflicting types or callback policies for one name are rejected. Replacing a value returns a new snapshot. Values are held by reference, so use immutable types.
+- `withContext(snapshot)` installs exactly that snapshot before the outermost interceptor. To preserve other keys use `dispatcher.executionContext().with(key, value)`. The original injected dispatcher, DTO assemblers and nested operations see the current scope on the same thread. An independent registry starts with its own provider.
+- For a larger block use `dispatcher.contexts().callWith(snapshot, supplier)` or `runWith(snapshot, action)`. Inject `ExecutionContextProvider` into singleton components and read `current()` at invocation time. Do not retain request data in a bean.
+- An `afterCommit` action sees **only opted-in keys as of registration**, even when a nested scope has ended or an external transaction commits later. The previous context is restored even if the callback fails. Closing over a snapshot in a lambda retains it explicitly. Avoid capturing secrets or managed entities.
+- Context does not grant permissions or bypass query guards. It is not automatically inherited by executor threads, Outbox, Inbox or Kafka. Business inputs and durable event fields stay explicit.
+
+**Manual integration.** Custom `Dispatcher` implementations must implement `contexts()`. A custom `TransactionalCommandInterceptor` now takes an `ExecutionContextProvider` in its constructor. Pass the same instance as `registry.contexts()`. When assembling the registry manually you can supply `new DispatcherRegistry(commands, queries, Object::getClass, provider)`. Spring and Micronaut wire these dependencies.
+
+See [ExecutionContextSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ExecutionContextSpec.groovy) and [AfterCommitSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/AfterCommitSpec.groovy).
+
 ## Can a query run a command?
 
 FMZ rejects `dispatcher.execute(command)` while a query is running, even if the performer injects a `Dispatcher` directly. The rule applies to registered and autonomous queries, interceptors and DTO mapping. It works without a transaction manager.

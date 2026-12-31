@@ -6,6 +6,7 @@ class TransactionalCommandInterceptorSpec extends Specification {
    static class TestCommand extends Command<String> {}
 
    static class TestInterceptor extends TransactionalCommandInterceptor {
+      TestInterceptor() { super(new ExecutionContextProvider()) }
       boolean marked
 
       @Override

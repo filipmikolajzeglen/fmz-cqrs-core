@@ -22,6 +22,7 @@ class AfterCommitSpec extends Specification {
    }
 
    static class TestTransactionInterceptor extends TransactionalCommandInterceptor {
+      TestTransactionInterceptor(ExecutionContextProvider contexts) { super(contexts) }
       List<Runnable> actions = []
 
       @Override
@@ -31,13 +32,13 @@ class AfterCommitSpec extends Specification {
    }
 
    def registry = new DispatcherRegistry([], [])
-   def transactions = new TestTransactionInterceptor()
+   def transactions = new TestTransactionInterceptor(registry.contexts())
    def dispatcher = new DispatcherDecorator(new DispatcherDecorator(registry, [transactions], []), [], [])
    def events = []
 
    def 'no transaction support means rejection, never immediate delivery'() {
       given:
-      def interceptors = baseInterceptor ? [new TransactionalCommandInterceptor()] : []
+      def interceptors = baseInterceptor ? [new TransactionalCommandInterceptor(registry.contexts())] : []
       def plain = decorated ? new DispatcherDecorator(registry, interceptors, []) : registry
 
       when:
@@ -116,5 +117,41 @@ class AfterCommitSpec extends Specification {
       then:
       thrown(IllegalStateException)
       transactions.actions.empty
+   }
+
+   def 'each callback installs only its own opted-in keys and restores the thread even after failure'() {
+      given:
+      def id = ContextKey.forAfterCommit('id', String)
+      def local = ContextKey.of('local', String)
+      def contexts = dispatcher.contexts()
+      def scope = ExecutionContext.empty().with(id, 'outer').with(local, 'private')
+      def expected = new IllegalStateException('failed')
+      def capture = {
+         assert contexts.current().find(local).empty
+         events << contexts.current().find(id).orElse('absent')
+      }
+
+      when:
+      dispatcher.withContext(scope).execute(new WorkCommand(work: { command ->
+         command.with(id, 'inner').afterCommit { capture(); throw expected }
+         transactions.register(capture as Runnable)
+         dispatcher.withContext(ExecutionContext.empty()).afterCommit(capture as Runnable)
+      }))
+      contexts.runWith(scope.with(id, 'other')) {
+         try {
+            transactions.actions[0].run()
+         } finally {
+            assert contexts.current().require(id) == 'other'
+            transactions.actions[1].run()
+            transactions.actions[2].run()
+            assert contexts.current().require(local) == 'private'
+         }
+      }
+
+      then:
+      def failure = thrown(AfterCommitException)
+      failure.cause.is(expected)
+      events == ['inner', 'outer', 'absent']
+      contexts.current().find(id).empty
    }
 }

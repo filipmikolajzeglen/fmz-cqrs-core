@@ -5,6 +5,13 @@ import java.util.Objects;
 /** Tracks nested command failures inside the transaction opened by a framework adapter. */
 public class TransactionalCommandInterceptor implements CommandInterceptor, AfterCommit
 {
+   private final ExecutionContextProvider contexts;
+
+   public TransactionalCommandInterceptor(ExecutionContextProvider contexts)
+   {
+      this.contexts = Objects.requireNonNull(contexts, "contexts");
+   }
+
    // Keep the cause only for the lifetime of the enclosing synchronous call.
    // The transaction manager decides whether rollback is required.
    private final ThreadLocal<Invocation> current = new ThreadLocal<>();
@@ -59,7 +66,7 @@ public class TransactionalCommandInterceptor implements CommandInterceptor, Afte
       {
          throw new IllegalStateException("afterCommit requires an active transactional command");
       }
-      registerAfterCommit(() -> {
+      registerAfterCommit(contexts.captureAfterCommit(() -> {
          try
          {
             action.run();
@@ -68,7 +75,7 @@ public class TransactionalCommandInterceptor implements CommandInterceptor, Afte
          {
             throw new AfterCommitException(failure);
          }
-      });
+      }));
    }
 
    /** Bind the action to the transaction manager, including when a command joins an existing transaction. */

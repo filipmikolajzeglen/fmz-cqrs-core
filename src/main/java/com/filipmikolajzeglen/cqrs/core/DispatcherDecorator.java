@@ -25,6 +25,12 @@ public class DispatcherDecorator implements Dispatcher
             .findFirst().orElse(dispatcher::afterCommit);
    }
 
+   @Override
+   public ExecutionContextProvider contexts()
+   {
+      return dispatcher.contexts();
+   }
+
    /**
     * Executes the command, applying all registered command interceptors.
     */
