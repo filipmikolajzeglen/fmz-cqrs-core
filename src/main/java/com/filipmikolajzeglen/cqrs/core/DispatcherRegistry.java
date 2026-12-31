@@ -3,6 +3,7 @@ package com.filipmikolajzeglen.cqrs.core;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Default implementation of {@link Dispatcher} that uses operation registries
@@ -47,7 +48,19 @@ public class DispatcherRegistry implements Dispatcher
    @Override
    public <COMMAND extends Command<? extends TYPE>, TYPE> TYPE execute(COMMAND command)
    {
-      return dispatchCommand(command, this);
+      QueryScope.checkCommand(command);
+      return inCommandScope(command, () -> dispatchCommand(command, this));
+   }
+
+   <C extends Command<? extends T>, T> T inCommandScope(C command, Supplier<T> invocation)
+   {
+      if (!(command instanceof AutonomousCommand<?>)
+            && commandExecutors.get(command) instanceof ScopedCommandExecutor<?, ?> scoped)
+      {
+         var snapshot = ((ScopedCommandExecutor<C, T>) scoped).executionContext(command);
+         return contexts.callWith(snapshot, invocation);
+      }
+      return invocation.get();
    }
 
    <COMMAND extends Command<? extends TYPE>, TYPE> TYPE dispatchCommand(COMMAND command, Dispatcher root)

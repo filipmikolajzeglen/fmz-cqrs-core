@@ -16,6 +16,10 @@ public final class OperationRegistration
    {
       Objects.requireNonNull(type);
       Objects.requireNonNull(executor);
+      if (executor instanceof ScopedCommandExecutor<C, T> scoped)
+      {
+         return new BoundScopedCommand<>(type, scoped);
+      }
       if (executor instanceof DelegatingCommandExecutor<C, T> delegating)
       {
          return new BoundDelegatingCommand<>(type, delegating);
@@ -37,6 +41,22 @@ public final class OperationRegistration
    interface Bound
    {
       Class<?> type();
+   }
+
+   private record BoundScopedCommand<C extends Command<T>, T>(Class<C> type, ScopedCommandExecutor<C, T> delegate)
+         implements Bound, ScopedCommandExecutor<C, T>
+   {
+      @Override
+      public ExecutionContext executionContext(C command)
+      {
+         return delegate.executionContext(command);
+      }
+
+      @Override
+      public T execute(AutonomousCommandContext context, C command)
+      {
+         return delegate.execute(context, command);
+      }
    }
 
    private record BoundDelegatingCommand<C extends Command<T>, T>(Class<C> type, DelegatingCommandExecutor<C, T> delegate)

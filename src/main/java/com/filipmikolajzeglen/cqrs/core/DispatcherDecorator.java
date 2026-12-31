@@ -8,6 +8,7 @@ import java.util.List;
 public class DispatcherDecorator implements Dispatcher
 {
    private final Dispatcher dispatcher;
+   private final DispatcherRegistry registry;
    private final List<CommandInterceptor> commandInterceptors;
    private final List<QueryInterceptor> queryInterceptors;
    private final AfterCommit afterCommit;
@@ -17,6 +18,8 @@ public class DispatcherDecorator implements Dispatcher
          List<QueryInterceptor> queryInterceptors)
    {
       this.dispatcher = dispatcher;
+      this.registry = dispatcher instanceof DispatcherDecorator inner ? inner.registry
+            : dispatcher instanceof DispatcherRegistry direct ? direct : null;
       this.commandInterceptors = List.copyOf(commandInterceptors);
       this.queryInterceptors = List.copyOf(queryInterceptors);
       this.afterCommit = this.commandInterceptors.stream()
@@ -39,6 +42,10 @@ public class DispatcherDecorator implements Dispatcher
    public <COMMAND extends Command<? extends TYPE>, TYPE> TYPE execute(COMMAND command)
    {
       QueryScope.checkCommand(command);
+      if (registry != null)
+      {
+         return registry.inCommandScope(command, () -> invokeCommandInterceptors((Command<TYPE>) command, 0, this));
+      }
       return invokeCommandInterceptors((Command<TYPE>) command, 0, this);
    }
 
