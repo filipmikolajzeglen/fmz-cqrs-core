@@ -176,6 +176,21 @@ Dispatcher dispatcher = new DispatcherDecorator(registry, List.of(validation), L
 
 `DispatcherDecorator` routes nested operations through the interceptors again. Check authorization at each step and avoid recursive calls from interceptors. Spring and Micronaut register `ValidationInterceptor` with a `jakarta.validation.Validator` bean. The default validation group applies to the public DTO and each dispatched operation, including `Input<@NotNull T>` and `Choice<@NotNull T>` with FMZ value extractors. Use `@Valid` for nested objects. A violation raises `ConstraintViolationException` before the operation's transaction interceptor. A nested call can already be in the outer transaction. The validator leaves results unchanged. See [tests](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValidationInterceptorSpec.groovy).
 
+### When the outer command catches a failure
+
+In Spring and Micronaut, a nested FMZ command joins the current write transaction. If a failure leaves its transaction interceptor, the manager marks the shared transaction `rollback-only`. Catching the exception lets the caller run more code, but cannot restore the ability to commit.
+
+| What happens next | What the caller of `dispatcher.execute(...)` sees |
+| --- | --- |
+| The outer command propagates or translates the failure | The exception it throws |
+| It catches the failure and returns a result while the transaction is `rollback-only` | `CommandRollbackException` with the first nested failure as `getCause()`. All writes in that transaction roll back. |
+| A DTO fails validation before the inner transaction interceptor runs | The caller can handle the validation error and continue if the transaction remains usable |
+| A version conflict is first detected during commit | The exception from the persistence provider or framework |
+
+Handle `CommandRollbackException` outside the failed transaction. For an expected business outcome that allows a write to continue, return a domain result from the nested command. A caught exception cannot undo a rollback marker. The rule covers synchronous calls through the same managed interceptor. A plain `DispatcherRegistry` does not manage transactions.
+
+See [TransactionalCommandInterceptorSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/TransactionalCommandInterceptorSpec.groovy).
+
 ## Result strategies
 
 | `ResultStrategy` | Result | Behaviour |

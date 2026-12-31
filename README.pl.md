@@ -176,6 +176,21 @@ Dispatcher dispatcher = new DispatcherDecorator(registry, List.of(validation), L
 
 `DispatcherDecorator` przepuszcza także operacje zagnieżdżone przez interceptory. Sprawdzaj uprawnienia na każdym etapie i unikaj rekurencji w interceptorach. Spring i Micronaut rejestrują `ValidationInterceptor`, gdy dostępny jest bean `jakarta.validation.Validator`. Domyślna grupa walidacji obejmuje publiczne DTO i każdą przekazaną operację, w tym `Input<@NotNull T>` i `Choice<@NotNull T>` z ekstraktorami FMZ. Dla zagnieżdżonych obiektów użyj `@Valid`. Naruszenie reguły powoduje `ConstraintViolationException` przed interceptorem transakcji danej operacji. W operacji zagnieżdżonej transakcja zewnętrzna może już trwać. Walidator nie modyfikuje wyniku. Zobacz [testy](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValidationInterceptorSpec.groovy).
 
+### Kiedy zewnętrzna komenda przechwytuje wyjątek
+
+W Springu i Micronaucie zagnieżdżona komenda FMZ dołącza do bieżącej transakcji zapisu. Gdy wyjątek opuści jej interceptor transakcyjny, menedżer oznacza wspólną transakcję jako `rollback-only`. Po przechwyceniu wyjątku można wykonywać dalszy kod, ale transakcji nie da się już zatwierdzić.
+
+| Co dzieje się dalej | Co otrzymuje wywołujący `dispatcher.execute(...)` |
+| --- | --- |
+| Zewnętrzna komenda przekazuje wyjątek dalej lub zamienia go na własny | Wyjątek rzucony przez komendę zewnętrzną |
+| Komenda przechwytuje błąd i zwraca wynik, a transakcja ma status `rollback-only` | `CommandRollbackException` z pierwszym błędem komendy wewnętrznej w `getCause()`. Wszystkie zapisy we wspólnej transakcji są wycofywane. |
+| Walidacja odrzuca DTO przed uruchomieniem interceptora transakcyjnego komendy wewnętrznej | Można obsłużyć błąd walidacji i kontynuować, o ile transakcja nadal pozwala na zapis |
+| Konflikt wersji zostaje wykryty dopiero przy zatwierdzeniu | Wyjątek dostawcy JPA lub frameworka |
+
+Obsłuż `CommandRollbackException` poza wycofywaną transakcją. Jeśli spodziewana sytuacja biznesowa ma pozwalać na dalszy zapis, zwróć ją jako wynik domenowy komendy wewnętrznej. Reguła dotyczy synchronicznych wywołań przez ten sam zarządzany interceptor. Sam `DispatcherRegistry` nie zarządza transakcjami.
+
+Zobacz [TransactionalCommandInterceptorSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/TransactionalCommandInterceptorSpec.groovy).
+
 ## Strategie wyniku
 
 | `ResultStrategy` | Wynik | Zachowanie |
