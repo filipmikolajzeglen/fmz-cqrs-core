@@ -37,6 +37,7 @@ public class DispatcherRegistry implements Dispatcher
 
    <COMMAND extends Command<? extends TYPE>, TYPE> TYPE dispatchCommand(COMMAND command, Dispatcher root)
    {
+      QueryScope.checkCommand(command);
       if (command instanceof AutonomousCommand<?>)
       {
          return ((AutonomousCommand<TYPE>) command).execute(new AutonomousCommandContext(root));
@@ -59,7 +60,7 @@ public class DispatcherRegistry implements Dispatcher
    @Override
    public <QUERY extends Query<? extends TYPE>, TYPE, RESULT> RESULT perform(QUERY query, ResultStrategy<TYPE, RESULT> resultStrategy)
    {
-      return dispatchQuery(query, resultStrategy, this);
+      return QueryScope.perform(query, () -> dispatchQuery(query, resultStrategy, this));
    }
 
    <QUERY extends Query<? extends TYPE>, TYPE, RESULT> RESULT dispatchQuery(

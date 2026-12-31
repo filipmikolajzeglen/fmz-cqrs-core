@@ -152,6 +152,19 @@ public class SubAutonomousQuery extends AutonomousQuery<String> {
 
 An autonomous command can resolve a `Choice<Input<Boolean>>` with `active.orDefaultNotNull(Input.of(true))`. An explicit `Choice.of(Input.omitted())` skips the filter. `ResultStrategy.optional()` describes a result with zero or one element. See [ValueOperationsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValueOperationsSpec.groovy).
 
+## Can a query run a command?
+
+FMZ rejects `dispatcher.execute(command)` while a query is running, even if the performer injects a `Dispatcher` directly. The rule applies to registered and autonomous queries, interceptors and DTO mapping. It works without a transaction manager.
+
+| Call chain | Result |
+| --- | --- |
+| `Command → Command`, `Command → Query`, `Query → Query` | Allowed |
+| `Query → Command`, `Command → Query → Command` | `CommandInQueryException` before the command interceptors and executor run |
+
+The built-in dispatchers share this rule on the current thread. Each `perform` restores the enclosing scope on return or failure. A command can resume writing once its query returns. If the exception escapes the outer command, the normal rollback rules apply.
+
+This guard covers synchronous FMZ dispatch. It cannot prevent direct writes through a repository or propagate the restriction to work submitted to another thread. See [QueryScopeSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/QueryScopeSpec.groovy).
+
 ## Validation and transactions
 
 A plain `DispatcherRegistry` does not start transactions or validate requests. With a Jakarta Validation provider put the same validator interceptor first in both chains.

@@ -152,6 +152,19 @@ public class SubAutonomousQuery extends AutonomousQuery<String> {
 
 Komenda może rozstrzygnąć `Choice<Input<Boolean>>` przez `active.orDefaultNotNull(Input.of(true))`. Jawne `Choice.of(Input.omitted())` pomija filtr. `ResultStrategy.optional()` opisuje wynik zawierający zero lub jeden element. Zobacz [ValueOperationsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValueOperationsSpec.groovy).
 
+## Czy zapytanie może uruchomić komendę?
+
+Podczas wykonywania zapytania FMZ odrzuca `dispatcher.execute(command)`, nawet gdy performer ma bezpośrednio wstrzyknięty `Dispatcher`. Zasada obejmuje zapytania zarejestrowane i autonomiczne, interceptory oraz mapowanie DTO. Działa również bez menedżera transakcji.
+
+| Kolejność wywołań | Wynik |
+| --- | --- |
+| `Command → Command`, `Command → Query`, `Query → Query` | Dozwolone |
+| `Query → Command`, `Command → Query → Command` | `CommandInQueryException` przed uruchomieniem interceptorów i executora komendy |
+
+Wszystkie wbudowane dispatchery na bieżącym wątku stosują tę samą zasadę. Po powrocie lub wyjątku `perform` przywraca poprzedni kontekst. Po zakończeniu zapytania komenda może znów zapisywać dane. Jeśli wyjątek opuści zewnętrzną komendę, obowiązują zwykłe reguły wycofania transakcji.
+
+Blokada obejmuje synchroniczne wywołania przez FMZ. Nie chroni przed bezpośrednim zapisem przez repozytorium i nie przenosi się na zadania uruchomione w innym wątku. Zobacz [QueryScopeSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/QueryScopeSpec.groovy).
+
 ## Walidacja i transakcje
 
 Sam `DispatcherRegistry` nie rozpoczyna transakcji ani nie sprawdza poprawności żądań. Przy dostępnej implementacji Jakarta Validation umieść ten sam interceptor walidacji na początku obu list.
