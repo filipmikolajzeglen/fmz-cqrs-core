@@ -96,6 +96,12 @@ final class TransformedResultStrategy<S, T, R> implements OrderedResultStrategy<
       return target.expandCursor(mapRows(content), nextCursor);
    }
 
+   @Override
+   public R expandCursor(List<S> content, String previousCursor, String nextCursor)
+   {
+      return target.expandCursor(mapRows(content), previousCursor, nextCursor);
+   }
+
    @Override public String getCursor() { return target.getCursor(); }
    @Override public ResultStrategyType getType() { return target.getType(); }
    @Override public int getPage() { return target.getPage(); }

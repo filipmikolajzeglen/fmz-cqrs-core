@@ -17,7 +17,7 @@ import java.util.function.UnaryOperator;
  *   <li>{@code count()} – Count of results (returns long).</li>
  *   <li>{@code first()} – First result as Optional with optional sorting (see {@link OrderedResultStrategy}).</li>
  *   <li>{@code paged(int page, int size, int totalCount)} – Page-based result with optional sorting (see {@link OrderedResultStrategy}).</li>
- *   <li>{@code cursor(int limit)} – Forward keyset pagination with optional sorting.</li>
+ *   <li>{@code cursor(int limit)} – Bidirectional keyset pagination with optional sorting.</li>
  *   <li>{@code sliced(int offset, int limit)} – Slice-based result with optional sorting (see {@link OrderedResultStrategy}).</li>
  * </ul>
  * <p>
@@ -56,8 +56,14 @@ public interface ResultStrategy<DATA, RESULT>
       return (RESULT) new PagedResult<>(content, getPage(), size, total, Math.toIntExact(Math.ceilDiv(total, size)));
    }
 
-   /** Finish a keyset window. Only the data source knows the effective sort keys. */
+   /** Complete a window when the data source provides only a next cursor. */
    default RESULT expandCursor(List<DATA> content, String nextCursor)
+   {
+      return expandCursor(content, null, nextCursor);
+   }
+
+   /** Complete a window in display order. Both tokens pass through assemblers unchanged. */
+   default RESULT expandCursor(List<DATA> content, String previousCursor, String nextCursor)
    {
       throw new UnsupportedOperationException();
    }
@@ -258,19 +264,19 @@ public interface ResultStrategy<DATA, RESULT>
       return new SliceResultStrategy<>(offset, limit);
    }
 
-   /** Start forward pagination without an offset or total count. */
+   /** Start keyset pagination without an offset or total count. */
    static <TYPE> OrderedResultStrategy<TYPE, CursorResult<TYPE>> cursor(int limit)
    {
       return new CursorResultStrategy<>(limit, null);
    }
 
-   /** Continue after a non-empty token from the same query and ordering. */
-   static <TYPE> OrderedResultStrategy<TYPE, CursorResult<TYPE>> cursor(int limit, String after)
+   /** Use a previous or next cursor from the same query and ordering. */
+   static <TYPE> OrderedResultStrategy<TYPE, CursorResult<TYPE>> cursor(int limit, String token)
    {
-      if (after == null || after.isBlank())
+      if (token == null || token.isBlank())
       {
          throw new IllegalArgumentException("Expected a continuation cursor");
       }
-      return new CursorResultStrategy<>(limit, after);
+      return new CursorResultStrategy<>(limit, token);
    }
 }

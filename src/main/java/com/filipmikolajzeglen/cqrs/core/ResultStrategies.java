@@ -575,9 +575,9 @@ final class CursorResultStrategy<T> implements OrderedResultStrategy<T, CursorRe
    }
 
    @Override
-   public CursorResult<T> expandCursor(List<T> content, String nextCursor)
+   public CursorResult<T> expandCursor(List<T> content, String previousCursor, String nextCursor)
    {
-      return new CursorResult<>(content, limit, nextCursor);
+      return new CursorResult<>(content, limit, previousCursor, nextCursor);
    }
 
    @Override

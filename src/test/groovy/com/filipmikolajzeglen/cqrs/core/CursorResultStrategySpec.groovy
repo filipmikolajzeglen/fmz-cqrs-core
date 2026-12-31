@@ -70,4 +70,30 @@ class CursorResultStrategySpec extends Specification {
       4                 | null
       4                 | '   '
    }
+
+   def "assemblers keep both directions without reversing the mapped rows"() {
+      given:
+      def strategy = ResultStrategy.cursor(2,'position').transformed({ n -> 'v' + n })
+      def result = strategy.expandCursor([3,4], 'before', 'after')
+
+      expect:
+      result.content == ['v3','v4']
+      result.hasPrevious() && result.hasPrevious && result.previousCursor == 'before'
+      result.hasNext() && result.hasNext && result.nextCursor == 'after'
+      !strategy.reduceEmpty().hasPrevious()
+      !strategy.expandCursor([1], 'after').hasPrevious()
+   }
+
+   def "reject invalid previous cursors"() {
+      when:
+      ResultStrategy.cursor(2).expandCursor(content, token, null)
+
+      then:
+      thrown(IllegalArgumentException)
+
+      where:
+      content | token
+      []      | 'before'
+      [1]     | '  '
+   }
 }

@@ -1,0 +1,249 @@
+# FMZ CQRS Core
+
+[English](README.md) · **Polski**
+
+Komenda zmienia stan przez `dispatcher.execute(command)`. Zapytanie odczytuje dane przez `dispatcher.perform(query, strategy)`. Strategia określa postać wyniku. To samo zapytanie może zwrócić listę, jeden wiersz, liczbę rekordów lub stronę.
+
+```java
+List<MyEntity> entities = dispatcher.perform(MyEntityQuery.of(true), ResultStrategy.all());
+List<MyEntityDTO> views = dispatcher.perform(new MyEntityQueryDTO(true), ResultStrategy.all());
+```
+
+## Instalacja
+
+```xml
+<dependency>
+   <groupId>com.filipmikolajzeglen.cqrs</groupId>
+   <artifactId>fmz-cqrs-core</artifactId>
+   <version>2.0.5-SNAPSHOT</version>
+</dependency>
+```
+
+```groovy
+implementation 'com.filipmikolajzeglen.cqrs:fmz-cqrs-core:2.0.5-SNAPSHOT'
+```
+
+Użyj Javy 21 i `com.filipmikolajzeglen:fmz-parent:2.0.4`. Przy lokalnych wersjach SNAPSHOT zainstaluj najpierw zależności przez `mvn clean install`. Jeśli korzystasz z GitHub Packages, skonfiguruj dane dostępowe poza projektem. W adresie wskaż właściciela i repozytorium publikujące pakiet. Poniższe przykłady pokazują konfigurację Mavena i Gradle.
+
+```xml
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/filipmikolajzeglen/fmz-cqrs-core</url>
+  </repository>
+</repositories>
+```
+
+```groovy
+repositories {
+    maven {
+        url = uri("https://maven.pkg.github.com/filipmikolajzeglen/fmz-cqrs-core")
+        credentials {
+            username = project.findProperty("gpr.user") ?: System.getenv("USERNAME_GITHUB")
+            password = project.findProperty("gpr.key") ?: System.getenv("TOKEN_GITHUB")
+        }
+    }
+}
+```
+
+Testy core korzystają z `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT`. Jeśli aplikacja używa `Input` i `Choice`, dodaj tę zależność bezpośrednio.
+
+## Komendy, zapytania i rejestracja
+
+Dla operacji korzystających z zasobów zaimplementuj `CommandExecutor.execute` albo `QueryPerformer.perform`. Poniższe fragmenty zakładają własny model `User` i metodę wyszukiwania. Odczyt pokazuje pojedynczy wynik.
+
+```java
+public class UserCreateCommand extends Command<User> {
+   public final String name;
+   public UserCreateCommand(String name) {
+      this.name = name;
+   }
+}
+```
+
+```java
+public class UserCreateCommandExecutor implements CommandExecutor<UserCreateCommand, User> {
+   @Override
+   public User execute(UserCreateCommand command) {
+      return new User(command.name);
+   }
+}
+```
+
+```java
+public class UserQuery extends Query<User> {
+   public final String name;
+   public UserQuery(String name) {
+      this.name = name;
+   }
+}
+```
+
+```java
+public class UserQueryPerformer implements QueryPerformer<UserQuery, User> {
+   @Override
+   public <RESULT> RESULT perform(UserQuery query, ResultStrategy<User, RESULT> resultStrategy) {
+      User user = findUserByName(query.name);
+      return resultStrategy.expandSingle(user);
+   }
+}
+```
+
+```java
+List<CommandExecutor<?, ?>> commandExecutors = List.of(new UserCreateCommandExecutor());
+List<QueryPerformer<?, ?>> queryPerformers = List.of(new UserQueryPerformer());
+Dispatcher dispatcher = new DispatcherRegistry(commandExecutors, queryPerformers);
+
+User created = dispatcher.execute(new UserCreateCommand("Alice"));
+User found = dispatcher.perform(new UserQuery("Alice"), ResultStrategy.single());
+```
+
+[Spring](https://github.com/filipmikolajzeglen/fmz-cqrs-spring) i [Micronaut](https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut) wykrywają beany executorów i performerów. W zwykłej Javie użyj rejestru z przykładu. Pierwszeństwo ma dokładna klasa, potem najbliższa zarejestrowana nadklasa. Duplikaty i jawne rejestracje operacji autonomicznych powodują błąd podczas uruchamiania. Rejestr odczytuje dziedziczone typy generyczne. Po utracie informacji o typie użyj `OperationRegistration.command(UserCreateCommand.class, service::create)` lub `OperationRegistration.query(UserQuery.class, performer)`.
+
+## Operacje autonomiczne
+
+Logikę łączenia operacji biznesowych umieść w `AutonomousCommand` lub `AutonomousQuery`. Kontekst przekazuje wywołania do bieżącego dispatchera. Kontekst zapytania udostępnia tylko `perform`. Poniższe przykłady są niezależne.
+
+```java
+public class MainAutonomousCommand extends AutonomousCommand<String> {
+    @Override
+    protected String execute(AutonomousCommandContext context) {
+        // Execute a sub-command
+        String subCommandResult = context.execute(new SubAutonomousCommand());
+        // Perform a query and get a single result
+        String subQueryResult = context.perform(new SubAutonomousQuery(), ResultStrategy.single());
+        return "MainCommand -> " + subCommandResult + " -> " + subQueryResult;
+    }
+}
+
+public class SubAutonomousCommand extends AutonomousCommand<String> {
+    @Override
+    protected String execute(AutonomousCommandContext context) {
+        return "SubCommand";
+    }
+}
+
+public class SubAutonomousQuery extends AutonomousQuery<String> {
+    @Override
+    protected <RESULT> RESULT perform(AutonomousQueryContext context, ResultStrategy<String, RESULT> resultStrategy) {
+        return resultStrategy.expandSingle("SubQuery");
+    }
+}
+```
+
+```java
+public class MainAutonomousQuery extends AutonomousQuery<String> {
+   @Override
+   protected <RESULT> RESULT perform(AutonomousQueryContext context, ResultStrategy<String, RESULT> resultStrategy) {
+      // Perform a sub-query and get its result
+      String subResult = context.perform(new SubAutonomousQuery(), ResultStrategy.single());
+      // Compose the final result using the resultStrategy
+      return resultStrategy.expandSingle("MainQuery -> " + subResult);
+   }
+}
+
+public class SubAutonomousQuery extends AutonomousQuery<String> {
+   @Override
+   protected <RESULT> RESULT perform(AutonomousQueryContext context, ResultStrategy<String, RESULT> resultStrategy) {
+      return resultStrategy.expandSingle("SubQuery");
+   }
+}
+```
+
+Komenda może rozstrzygnąć `Choice<Input<Boolean>>` przez `active.orDefaultNotNull(Input.of(true))`. Jawne `Choice.of(Input.omitted())` pomija filtr. `ResultStrategy.optional()` opisuje wynik zawierający zero lub jeden element. Zobacz [ValueOperationsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValueOperationsSpec.groovy).
+
+## Walidacja i transakcje
+
+Sam `DispatcherRegistry` nie rozpoczyna transakcji ani nie sprawdza poprawności żądań. Przy dostępnej implementacji Jakarta Validation umieść ten sam interceptor walidacji na początku obu list.
+
+```java
+var validation = new ValidationInterceptor(validator);
+Dispatcher dispatcher = new DispatcherDecorator(registry, List.of(validation), List.of(validation));
+```
+
+`DispatcherDecorator` przepuszcza także operacje zagnieżdżone przez interceptory. Sprawdzaj uprawnienia na każdym etapie i unikaj rekurencji w interceptorach. Spring i Micronaut rejestrują `ValidationInterceptor`, gdy dostępny jest bean `jakarta.validation.Validator`. Domyślna grupa walidacji obejmuje publiczne DTO i każdą przekazaną operację, w tym `Input<@NotNull T>` i `Choice<@NotNull T>` z ekstraktorami FMZ. Dla zagnieżdżonych obiektów użyj `@Valid`. Naruszenie reguły powoduje `ConstraintViolationException` przed interceptorem transakcji danej operacji. W operacji zagnieżdżonej transakcja zewnętrzna może już trwać. Walidator nie modyfikuje wyniku. Zobacz [testy](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValidationInterceptorSpec.groovy).
+
+## Strategie wyniku
+
+| `ResultStrategy` | Wynik | Zachowanie |
+| --- | --- | --- |
+| `single()` | `T` | Dokładnie jeden rekord, inaczej wyjątek |
+| `optional()` | `Optional<T>` | Zero lub jeden rekord, odrzuca wiele dopasowań |
+| `all()` | `List<T>` | Wszystkie dopasowania |
+| `exist()` | `Boolean` | Czy istnieje dopasowanie |
+| `count()` | `Long` | Liczba dopasowań |
+| `first()` | `Optional<T>` | Pierwsze dopasowanie, również przy wielu wynikach |
+| `paged(page, size)` | `PagedResult<T>` | Strona numerowana od zera z liczbą elementów i stron |
+| `sliced(offset, limit)` | `SliceResult<T>` | Przesunięcie i informacja o kolejnych wierszach |
+| `cursor(limit[, token])` | `CursorResult<T>` | Sąsiednie strony według kluczy sortowania |
+
+```java
+// Get a single result (throws if not exactly one)
+MyEntity entity = dispatcher.perform(myQuery, ResultStrategy.single());
+
+// Get all results as a list
+List<MyEntity> entities = dispatcher.perform(myQuery, ResultStrategy.all());
+
+// Get a paged result
+PagedResult<MyEntity> page = dispatcher.perform(myQuery, ResultStrategy.paged(0, 10));
+```
+
+Numery stron i przesunięcia są nieujemne. Rozmiary stron i limity muszą być dodatnie. Przesunięcie musi mieścić się w `int`. Wycinek i strona kursorowa potrzebują miejsca na dodatkowy wiersz. Po zastosowaniu przesunięcia w bazie performer wywołuje `expandPage(content, total)` albo `expandSlice(content, hasNext)`.
+
+## Paginacja kursorowa w obu kierunkach
+
+
+```java
+CursorResult<MyEntity> first = dispatcher.perform(query, ResultStrategy.cursor(20));
+if (first.hasNext()) {
+    var second = dispatcher.perform(query, ResultStrategy.cursor(20, first.getNextCursor()));
+    if (second.hasPrevious()) {
+        var back = dispatcher.perform(query, ResultStrategy.cursor(20, second.getPreviousCursor()));
+    }
+}
+```
+
+
+Token zawiera kierunek. Przy każdym wywołaniu zachowaj zapytanie, filtry i sortowanie. Poprzedni kursor wskazuje zakres **przed pierwszym widocznym wierszem**, a następny **za ostatnim widocznym wierszem**. Obie strony zachowują kolejność prezentacji. Brak sąsiedniej strony oznacza `null`. Sprawdzaj `hasPrevious()` oraz `hasNext()`. Zacznij od `cursor(limit)`. Wersja dwuargumentowa odrzuca `null` i pusty token. Po zmianie limitu otrzymasz najbliższe wiersze z wybranej strony granicy.
+
+`CursorResult` zawiera niemodyfikowalną listę, limit i dwa opcjonalne kierunki. Nie podaje liczby wszystkich wyników ani numeru strony. Każde wywołanie czyta aktualne dane. Zmiana kluczy sortowania może przesunąć rekord na inną stronę.
+
+
+[Performer JPA](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence) obsługuje paginację po kluczach. Własny visitor implementuje `visitCursor` dla `ResultStrategyType.CURSOR`. Performer odczytuje `getCursor()` i `getLimit()`, następnie wywołuje `expandCursor(content, previousCursor, nextCursor)` w kolejności prezentacji. Dla źródła obsługującego tylko ruch naprzód nadal można użyć `expandCursor(content, nextCursor)`. Samo `expand(list)` nie zna granicy. [Testy kursora](src/test/groovy/com/filipmikolajzeglen/cqrs/core/CursorResultStrategySpec.groovy)
+
+## Sortowanie i DTO
+
+`all`, `first`, `paged`, `sliced` i `cursor` obsługują sortowanie. Wywołuj metody w kolejności priorytetów. Dla każdego żądania twórz nową strategię.
+
+```java
+// Sort ascending by the "name" field
+List<MyEntity> entities = dispatcher.perform(
+    myQuery,
+    ResultStrategy.<MyEntity>all().orderedByAsc("name")
+);
+
+// Sort descending by "createdAt", then ascending by "name"
+PagedResult<MyEntity> page = dispatcher.perform(
+    myQuery,
+    ResultStrategy.<MyEntity>paged(0, 10)
+        .orderedByDesc("createdAt")
+        .orderedByAsc("name")
+);
+```
+
+```java
+OrderedResultStrategy<MyEntity, ?> resultStrategy = ResultStrategy.<MyEntity>all()
+    .orderedByAsc("name")
+    .orderedByDesc("createdAt");
+
+List<Order> orders = resultStrategy.getOrders();
+for (Order order : orders) {
+    System.out.println(order.getProperty() + " " + order.getDirection());
+}
+```
+
+[FMZ Assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers) dostarcza `QueryAssembler`, `CommandAssembler` i `VoidCommandAssembler`. Jako publiczny executor lub performer zarejestruj assembler wejścia i wstrzyknij do niego assembler wyniku. `DelegatingQueryPerformer` i `DelegatingCommandExecutor` dostają kontekst z rejestru. `transformed(...)` zachowuje typ wyniku, sortowanie i oba kursory. Dostęp do danych zapewniają `DatabaseQuery`, `DatabaseCommand` i `DatabaseSuperCommand` z persistence.
+
+## Mentoring
+
+Paweł 'nivertius' Płazieński — [Perfectable](https://source.perfectable.org/)

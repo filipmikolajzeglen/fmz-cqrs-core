@@ -11,7 +11,7 @@ package com.filipmikolajzeglen.cqrs.core;
  *   <li>FIRST - First result.</li>
  *   <li>PAGED - Standard page-based result.</li>
  *   <li>SLICED - Slice-based result.</li>
- *   <li>CURSOR - Forward keyset pagination.</li>
+ *   <li>CURSOR - Bidirectional keyset pagination.</li>
  * </ul>
  */
 public enum ResultStrategyType
