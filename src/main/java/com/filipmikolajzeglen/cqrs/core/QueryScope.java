@@ -30,6 +30,15 @@ final class QueryScope
       }
    }
 
+   static void checkAfterCommit()
+   {
+      Class<?> query = CURRENT_QUERY.get();
+      if (query != null)
+      {
+         throw new IllegalStateException("Cannot register afterCommit while performing query " + query.getName());
+      }
+   }
+
    static void checkCommand(Command<?> command)
    {
       Class<?> query = CURRENT_QUERY.get();

@@ -191,6 +191,31 @@ Obsłuż `CommandRollbackException` poza wycofywaną transakcją. Jeśli spodzie
 
 Zobacz [TransactionalCommandInterceptorSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/TransactionalCommandInterceptorSpec.groovy).
 
+## Operacje zewnętrzne po zatwierdzeniu transakcji
+
+W `AutonomousCommand` lub `DelegatingCommandExecutor` wywołaj `context.afterCommit(Runnable)`. Przygotuj wiadomość, gdy masz dostęp do danych. Przekaż do niej niezmienny identyfikator lub zdarzenie, aby po zatwierdzeniu nie odwoływać się do zarządzanej encji.
+
+```java
+var saved = context.execute(DatabaseCommand.create(entity));
+var event = new ExampleEntityCreatedEvent(new ExampleEntityId(saved.getId()));
+context.afterCommit(() -> events.publishEvent(event));
+return saved;
+```
+
+W zwykłym `CommandExecutor` można wstrzyknąć `com.filipmikolajzeglen.cqrs.core.AfterCommit` i wywołać `afterCommit.register(action)`. Wywołanie `dispatcher.afterCommit(action)` korzysta z tego samego mechanizmu. Spring i Micronaut udostępniają bean przy włączonej obsłudze transakcji komend.
+
+| Sytuacja | Rezultat |
+| --- | --- |
+| Komenda wewnętrzna zwróciła wynik | Akcja czeka na zakończenie wspólnej transakcji, także gdy otworzyła ją aplikacja przed wywołaniem dispatchera |
+| Zatwierdzenie powiodło się | Akcje wykonują się synchronicznie, w kolejności rejestracji, na wątku zatwierdzającym transakcję |
+| Wycofanie, błąd zatwierdzenia lub `rollback-only` | Żadna akcja się nie wykona |
+| Sam rejestr, brak aktywnej komendy transakcyjnej lub rejestracja z zapytania | `IllegalStateException` przy rejestracji. Akcja nie wykona się od razu |
+| Akcja zgłasza wyjątek | Kod zatwierdzający transakcję otrzymuje `AfterCommitException` z przyczyną. Zmiany w bazie są trwałe, a kolejne akcje zostają pominięte |
+
+W ten sposób można wykonać krótkie wywołanie zewnętrzne. Nowy zapis do bazy wymaga odrębnej transakcji. Powtórzenie całej komendy po `AfterCommitException` grozi duplikacją danych. Akcje istnieją tylko w pamięci i nie są automatycznie ponawiane. Jeśli dostarczenie wiadomości ma przetrwać awarię procesu, zapisz ją w tabeli outbox w transakcji biznesowej i wyślij w osobnym procesie.
+
+Zobacz [AfterCommitSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/AfterCommitSpec.groovy) i [przykład z PostgreSQL](https://github.com/filipmikolajzeglen/fmz-cqrs-example).
+
 ## Strategie wyniku
 
 | `ResultStrategy` | Wynik | Zachowanie |

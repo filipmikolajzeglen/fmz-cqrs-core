@@ -191,6 +191,31 @@ Handle `CommandRollbackException` outside the failed transaction. For an expecte
 
 See [TransactionalCommandInterceptorSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/TransactionalCommandInterceptorSpec.groovy).
 
+## External calls after commit
+
+Use `context.afterCommit(Runnable)` inside an `AutonomousCommand` or `DelegatingCommandExecutor`. Build the message while the data is available. Capture an immutable ID or event so the callback needs no managed entity.
+
+```java
+var saved = context.execute(DatabaseCommand.create(entity));
+var event = new ExampleEntityCreatedEvent(new ExampleEntityId(saved.getId()));
+context.afterCommit(() -> events.publishEvent(event));
+return saved;
+```
+
+A regular `CommandExecutor` can inject `com.filipmikolajzeglen.cqrs.core.AfterCommit` and call `afterCommit.register(action)`. `dispatcher.afterCommit(action)` uses the same registration. The Spring and Micronaut adapters provide the bean when command transactions are enabled.
+
+| Situation | Outcome |
+| --- | --- |
+| A nested command returns | Work waits for the enclosing transaction, even if the application opened it before dispatch |
+| Commit succeeds | Callbacks run synchronously in registration order on the committing thread |
+| Rollback, failed commit or `rollback-only` | No callback runs |
+| Plain registry, no active transactional command or registration from a query | `IllegalStateException` at registration. The action never runs immediately |
+| A callback throws an exception | `AfterCommitException` propagates from the commit boundary with the cause. The database changes are permanent and later callbacks are skipped |
+
+Use this for short external calls. A new database write needs a separate transaction. Repeating the original command after `AfterCommitException` can duplicate data. The callbacks live in memory and have no automatic retry. If delivery must survive a process crash, persist an outbox entry in the business transaction and deliver it with a separate worker.
+
+See [AfterCommitSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/AfterCommitSpec.groovy) and the [PostgreSQL example](https://github.com/filipmikolajzeglen/fmz-cqrs-example).
+
 ## Result strategies
 
 | `ResultStrategy` | Result | Behaviour |

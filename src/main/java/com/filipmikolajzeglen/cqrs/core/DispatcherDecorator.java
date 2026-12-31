@@ -10,6 +10,7 @@ public class DispatcherDecorator implements Dispatcher
    private final Dispatcher dispatcher;
    private final List<CommandInterceptor> commandInterceptors;
    private final List<QueryInterceptor> queryInterceptors;
+   private final AfterCommit afterCommit;
 
    public DispatcherDecorator(Dispatcher dispatcher,
          List<CommandInterceptor> commandInterceptors,
@@ -18,6 +19,10 @@ public class DispatcherDecorator implements Dispatcher
       this.dispatcher = dispatcher;
       this.commandInterceptors = List.copyOf(commandInterceptors);
       this.queryInterceptors = List.copyOf(queryInterceptors);
+      this.afterCommit = this.commandInterceptors.stream()
+            .filter(AfterCommit.class::isInstance)
+            .map(AfterCommit.class::cast)
+            .findFirst().orElse(dispatcher::afterCommit);
    }
 
    /**
@@ -44,6 +49,12 @@ public class DispatcherDecorator implements Dispatcher
       }
       CommandInterceptor interceptor = commandInterceptors.get(index);
       return interceptor.intercept(command, () -> invokeCommandInterceptors(command, index + 1, root));
+   }
+
+   @Override
+   public void afterCommit(Runnable action)
+   {
+      afterCommit.register(action);
    }
 
    /**

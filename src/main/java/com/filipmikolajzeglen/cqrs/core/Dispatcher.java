@@ -16,6 +16,15 @@ public interface Dispatcher
    <COMMAND extends Command<? extends TYPE>, TYPE> TYPE execute(COMMAND command);
 
    /**
+    * Schedule external work from a transactional command. A dispatcher without
+    * transaction support must never fall back to executing the action immediately.
+    */
+   default void afterCommit(Runnable action)
+   {
+      throw new IllegalStateException("afterCommit requires a transactional command dispatcher");
+   }
+
+   /**
     * Performs the given query with the specified result strategy and returns the result.
     *
     * @param query the query to perform

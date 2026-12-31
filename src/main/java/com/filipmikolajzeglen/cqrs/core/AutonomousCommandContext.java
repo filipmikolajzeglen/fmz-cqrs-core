@@ -24,6 +24,15 @@ public class AutonomousCommandContext
    }
 
    /**
+    * Run external work synchronously after the shared write transaction commits.
+    * Capture immutable values. A failure at that point cannot undo the commit.
+    */
+   public void afterCommit(Runnable action)
+   {
+      dispatcher.afterCommit(action);
+   }
+
+   /**
     * Performs a query with pagination using the dispatcher.
     *
     * @param query the query to perform

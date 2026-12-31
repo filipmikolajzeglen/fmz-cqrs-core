@@ -1,7 +1,9 @@
 package com.filipmikolajzeglen.cqrs.core;
 
+import java.util.Objects;
+
 /** Tracks nested command failures inside the transaction opened by a framework adapter. */
-public class TransactionalCommandInterceptor implements CommandInterceptor
+public class TransactionalCommandInterceptor implements CommandInterceptor, AfterCommit
 {
    // Keep the cause only for the lifetime of the enclosing synchronous call.
    // The transaction manager decides whether rollback is required.
@@ -46,6 +48,33 @@ public class TransactionalCommandInterceptor implements CommandInterceptor
             current.set(parent);
          }
       }
+   }
+
+   @Override
+   public void register(Runnable action)
+   {
+      Objects.requireNonNull(action, "action");
+      QueryScope.checkAfterCommit();
+      if (current.get() == null)
+      {
+         throw new IllegalStateException("afterCommit requires an active transactional command");
+      }
+      registerAfterCommit(() -> {
+         try
+         {
+            action.run();
+         }
+         catch (Exception failure)
+         {
+            throw new AfterCommitException(failure);
+         }
+      });
+   }
+
+   /** Bind the action to the transaction manager, including when a command joins an existing transaction. */
+   protected void registerAfterCommit(Runnable action)
+   {
+      throw new IllegalStateException("afterCommit requires transaction synchronization support");
    }
 
    /** Called after a normal return, only if a nested command failed. */
