@@ -218,6 +218,30 @@ Zobacz [AfterCommitSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/AfterC
 
 Jeśli wysyłka ma przetrwać restart, użyj [Transactional Outbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#transactional-outbox) z `fmz-cqrs-persistence`. Zapisz wiadomość przez `context.execute(EnqueueMessageCommand.of(topic, payload))` wewnątrz komendy biznesowej. Wysyłkę pozostaw procesowi obsługującemu outbox. Dodatkowa wysyłka tej samej wiadomości w `afterCommit` spowodowałaby duplikat.
 
+## Zdarzenia integracyjne
+
+Zdarzenie opisuje fakt, który już nastąpił. Nadaj mu stabilny kontrakt i jawny temat z wersją. Zmiana nazwy klasy Java nie zmienia tematu. W aplikacji z komendą `LogCreationCommand` można tak zdefiniować zdarzenie, zlecić publikację i powiązać je z komendą odbiorcy.
+
+```java
+import com.filipmikolajzeglen.cqrs.core.event.*;
+
+@EventTopic("example.created.v1")
+public record ExampleEntityCreatedEvent(long id) implements Event {}
+```
+
+```java
+UUID messageId = context.execute(EventPublishCommand.of(new ExampleEntityCreatedEvent(id)));
+```
+
+```java
+var subscription = EventSubscription.of("creation-log", ExampleEntityCreatedEvent.class,
+      event -> new LogCreationCommand(event.id()));
+```
+
+Zarejestruj subskrypcję jako bean. Jej `EventSubscriberCommandFactory` zamienia odczytane zdarzenie na lokalną komendę. Przy włączonej Bean Validation `EventPublishCommand` waliduje także wysyłane zdarzenie. Po stronie odbiorcy pilnuj reguł w konstruktorze zdarzenia i waliduj lokalną komendę. Fabryka nie powinna wykonywać operacji zewnętrznych. Wszystkie repliki jednego odbiorcy używają tego samego identyfikatora. Każdy niezależny efekt wymaga własnego identyfikatora.
+
+Core definiuje kontrakty. [Persistence](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#transactional-inbox) obsługuje Outbox, Inbox i opcjonalne adaptery Kafki. Publikacja zwraca stały identyfikator po dodaniu wiadomości do kolejki. Nie czeka na brokera. [Spring](https://github.com/filipmikolajzeglen/fmz-cqrs-spring/blob/master/README.pl.md#transactional-inbox) i [Micronaut](https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut/blob/master/README.pl.md#transactional-inbox) rejestrują executory przy integracji z JPA. Przy Micronaut Serde dodaj `@Serdeable` do zdarzenia.
+
 ## Strategie wyniku
 
 | `ResultStrategy` | Wynik | Zachowanie |

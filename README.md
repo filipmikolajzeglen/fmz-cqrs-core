@@ -218,6 +218,30 @@ See [AfterCommitSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/AfterComm
 
 For durable delivery use [Transactional Outbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#transactional-outbox) from `fmz-cqrs-persistence`. Enqueue with `context.execute(EnqueueMessageCommand.of(topic, payload))` inside the business command. Only the worker should send that message. A second send from `afterCommit` would duplicate delivery.
 
+## Integration events
+
+An event describes a fact that has already occurred. Give it a stable contract and an explicit, versioned topic. Java class names stay local. For example, an application that defines `LogCreationCommand` can publish and subscribe as follows.
+
+```java
+import com.filipmikolajzeglen.cqrs.core.event.*;
+
+@EventTopic("example.created.v1")
+public record ExampleEntityCreatedEvent(long id) implements Event {}
+```
+
+```java
+UUID messageId = context.execute(EventPublishCommand.of(new ExampleEntityCreatedEvent(id)));
+```
+
+```java
+var subscription = EventSubscription.of("creation-log", ExampleEntityCreatedEvent.class,
+      event -> new LogCreationCommand(event.id()));
+```
+
+Register the subscription as a bean. Its `EventSubscriberCommandFactory` turns a decoded event into a local command. With Bean Validation enabled, `EventPublishCommand` cascades validation to the outgoing event. For incoming data enforce invariants in the event constructor and validate the local command. Keep the factory free of side effects. Use the same subscriber ID across replicas and a separate ID for each independent effect.
+
+Core defines the contracts. [Persistence](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#transactional-inbox) handles the Outbox, Inbox and optional Kafka adapters. Publishing returns the stable message ID when enqueued. It does not wait for the broker. [Spring](https://github.com/filipmikolajzeglen/fmz-cqrs-spring#transactional-inbox) and [Micronaut](https://github.com/filipmikolajzeglen/fmz-cqrs-micronaut#transactional-inbox) wire the executors with JPA. For Micronaut Serde add `@Serdeable` to the event.
+
 ## Result strategies
 
 | `ResultStrategy` | Result | Behaviour |
