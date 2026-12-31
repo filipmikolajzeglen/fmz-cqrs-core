@@ -197,8 +197,8 @@ W `AutonomousCommand` lub `DelegatingCommandExecutor` wywołaj `context.afterCom
 
 ```java
 var saved = context.execute(DatabaseCommand.create(entity));
-var event = new ExampleEntityCreatedEvent(new ExampleEntityId(saved.getId()));
-context.afterCommit(() -> events.publishEvent(event));
+var id = saved.getId();
+context.afterCommit(() -> notifications.send(id));
 return saved;
 ```
 
@@ -215,6 +215,8 @@ W zwykłym `CommandExecutor` można wstrzyknąć `com.filipmikolajzeglen.cqrs.co
 W ten sposób można wykonać krótkie wywołanie zewnętrzne. Nowy zapis do bazy wymaga odrębnej transakcji. Powtórzenie całej komendy po `AfterCommitException` grozi duplikacją danych. Akcje istnieją tylko w pamięci i nie są automatycznie ponawiane. Jeśli dostarczenie wiadomości ma przetrwać awarię procesu, zapisz ją w tabeli outbox w transakcji biznesowej i wyślij w osobnym procesie.
 
 Zobacz [AfterCommitSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/AfterCommitSpec.groovy) i [przykład z PostgreSQL](https://github.com/filipmikolajzeglen/fmz-cqrs-example).
+
+Jeśli wysyłka ma przetrwać restart, użyj [Transactional Outbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#transactional-outbox) z `fmz-cqrs-persistence`. Zapisz wiadomość przez `context.execute(EnqueueMessageCommand.of(topic, payload))` wewnątrz komendy biznesowej. Wysyłkę pozostaw procesowi obsługującemu outbox. Dodatkowa wysyłka tej samej wiadomości w `afterCommit` spowodowałaby duplikat.
 
 ## Strategie wyniku
 

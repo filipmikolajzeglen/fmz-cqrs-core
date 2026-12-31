@@ -197,8 +197,8 @@ Use `context.afterCommit(Runnable)` inside an `AutonomousCommand` or `Delegating
 
 ```java
 var saved = context.execute(DatabaseCommand.create(entity));
-var event = new ExampleEntityCreatedEvent(new ExampleEntityId(saved.getId()));
-context.afterCommit(() -> events.publishEvent(event));
+var id = saved.getId();
+context.afterCommit(() -> notifications.send(id));
 return saved;
 ```
 
@@ -215,6 +215,8 @@ A regular `CommandExecutor` can inject `com.filipmikolajzeglen.cqrs.core.AfterCo
 Use this for short external calls. A new database write needs a separate transaction. Repeating the original command after `AfterCommitException` can duplicate data. The callbacks live in memory and have no automatic retry. If delivery must survive a process crash, persist an outbox entry in the business transaction and deliver it with a separate worker.
 
 See [AfterCommitSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/AfterCommitSpec.groovy) and the [PostgreSQL example](https://github.com/filipmikolajzeglen/fmz-cqrs-example).
+
+For durable delivery use [Transactional Outbox](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence#transactional-outbox) from `fmz-cqrs-persistence`. Enqueue with `context.execute(EnqueueMessageCommand.of(topic, payload))` inside the business command. Only the worker should send that message. A second send from `afterCommit` would duplicate delivery.
 
 ## Result strategies
 
