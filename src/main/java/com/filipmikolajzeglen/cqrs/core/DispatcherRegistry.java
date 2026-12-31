@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 public class DispatcherRegistry implements Dispatcher
 {
    private final ExecutionContextProvider contexts;
+   private final List<ExecutionPolicy> policies;
    private final OperationRegistry<Command<?>, CommandExecutor<?, ?>> commandExecutors;
    private final OperationRegistry<Query<?>, QueryPerformer<?, ?>> queryPerformers;
 
@@ -31,7 +32,14 @@ public class DispatcherRegistry implements Dispatcher
    public DispatcherRegistry(List<CommandExecutor<?, ?>> commandExecutors, List<QueryPerformer<?, ?>> queryPerformers,
          Function<Object, Class<?>> targetClass, ExecutionContextProvider contexts)
    {
+      this(commandExecutors, queryPerformers, targetClass, contexts, List.of());
+   }
+
+   public DispatcherRegistry(List<CommandExecutor<?, ?>> commandExecutors, List<QueryPerformer<?, ?>> queryPerformers,
+         Function<Object, Class<?>> targetClass, ExecutionContextProvider contexts, List<ExecutionPolicy> policies)
+   {
       this.contexts = Objects.requireNonNull(contexts, "contexts");
+      this.policies = List.copyOf(policies);
       this.commandExecutors = new OperationRegistry<>(commandExecutors, Command.class, targetClass);
       this.queryPerformers = new OperationRegistry<>(queryPerformers, Query.class, targetClass);
    }
@@ -58,7 +66,20 @@ public class DispatcherRegistry implements Dispatcher
             && commandExecutors.get(command) instanceof ScopedCommandExecutor<?, ?> scoped)
       {
          var snapshot = ((ScopedCommandExecutor<C, T>) scoped).executionContext(command);
-         return contexts.callWith(snapshot, invocation);
+         return contexts.callWith(snapshot, () -> checked(command, invocation));
+      }
+      return contexts.callInCurrentScope(() -> checked(command, invocation));
+   }
+
+   private <R> R checked(Operation operation, Supplier<R> invocation)
+   {
+      if (!policies.isEmpty())
+      {
+         var context = contexts.current();
+         for (var policy : policies)
+         {
+            policy.check(context, operation);
+         }
       }
       return invocation.get();
    }
@@ -88,7 +109,12 @@ public class DispatcherRegistry implements Dispatcher
    @Override
    public <QUERY extends Query<? extends TYPE>, TYPE, RESULT> RESULT perform(QUERY query, ResultStrategy<TYPE, RESULT> resultStrategy)
    {
-      return QueryScope.perform(query, () -> dispatchQuery(query, resultStrategy, this));
+      return inQueryScope(query, () -> dispatchQuery(query, resultStrategy, this));
+   }
+
+   <R> R inQueryScope(Query<?> query, Supplier<R> invocation)
+   {
+      return QueryScope.perform(query, () -> contexts.callInCurrentScope(() -> checked(query, invocation)));
    }
 
    <QUERY extends Query<? extends TYPE>, TYPE, RESULT> RESULT dispatchQuery(

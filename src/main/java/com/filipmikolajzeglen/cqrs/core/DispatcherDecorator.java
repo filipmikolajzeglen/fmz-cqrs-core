@@ -77,6 +77,10 @@ public class DispatcherDecorator implements Dispatcher
    @Override
    public <QUERY extends Query<? extends TYPE>, TYPE, RESULT> RESULT perform(QUERY query, ResultStrategy<TYPE, RESULT> resultStrategy)
    {
+      if (registry != null)
+      {
+         return registry.inQueryScope(query, () -> invokeQueryInterceptors((Query<TYPE>) query, resultStrategy, 0, this));
+      }
       return QueryScope.perform(query, () ->
             invokeQueryInterceptors((Query<TYPE>) query, resultStrategy, 0, this));
    }

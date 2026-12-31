@@ -195,6 +195,33 @@ See [ExecutionContextSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/Exec
 
 [ScopedCommandExecutor](src/main/java/com/filipmikolajzeglen/cqrs/core/ScopedCommandExecutor.java) defines an incoming command boundary. Its `executionContext(command)` returns a fresh snapshot before the first interceptor. A plain registry, stacked decorators and explicit `OperationRegistration.command` bindings restore the caller on return or failure. Ordinary commands inherit their current scope. Query guards still run before context resolution. [ScopedCommandExecutorSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ScopedCommandExecutorSpec.groovy)
 
+## MDC and application policies
+
+Both features are opt-in. The example uses an application-defined `ExportQuery`, a trusted `currentUser` service and a `permissions` check. In Spring and Micronaut, register one `MdcContext` bean and any number of `ExecutionPolicy` beans. With Core alone, supply them directly.
+
+```java
+var mdc = MdcContext.of(CORRELATION_ID)
+      .with(ContextKey.of("channel", String.class), "source");
+var provider = new ExecutionContextProvider(mdc);
+var rule = ExecutionPolicy.forOperation(ExportQuery.class, (context, query) -> {
+   var correlation = context.require(CORRELATION_ID);
+   permissions.checkExport(currentUser.require(), query, correlation);
+});
+var registry = new DispatcherRegistry(commands, queries, Object::getClass, provider, List.of(rule));
+```
+
+**Logging.** A logging provider with SLF4J MDC support can print `%X{correlationId}` and `%X{source}` in a Logback pattern. Only selected attributes are copied. Choose non-sensitive identifiers. Never include credentials, tokens or personal data.
+
+- `of` uses the key name and `with` assigns an alias. Each source and destination must be unique. Log field names match `[A-Za-z][A-Za-z0-9._-]{0,63}`. Supported types are `String`, `UUID`, `Boolean`, `Integer` and `Long`. The log copy is limited to 256 UTF-16 units with controls and line separators replaced by spaces. The typed value stays intact.
+- A missing attribute hides a previous MDC field of that name, even on an unbound dispatch. FMZ restores managed fields on return or failure and leaves other fields to the application. Reserve these names for FMZ. `MdcContext.of()` leaves MDC untouched.
+- A callback sees only the intersection of the MDC selection and `forAfterCommit` keys. A new thread starts independently. Outbox export and Inbox import are separate decisions. The receiving scope uses the restored delivery context.
+
+**Policies.** A rule receives the typed `ExecutionContext` and an `Operation` (a command or query). `forOperation` also matches subclasses. A lambda implementing `ExecutionPolicy` directly sees every dispatch. The registry checks each operation once, including nested, autonomous and separately dispatched DTO and domain operations. Checks run after scope selection, before logging, validation, caching and transaction interceptors. The query guard is already active. The first thrown exception stops dispatch.
+
+Policies should be side-effect free. A denied operation starts no transaction of its own. Let the exception escape an enclosing command to roll back its work. Check permissions against the authenticated application principal. A caller can supply a snapshot and message headers come from another system. Neither those values nor MDC prove identity. Direct calls to an executor outside the dispatcher bypass these checks.
+
+[MdcContextSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/MdcContextSpec.groovy) · [ExecutionPolicySpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ExecutionPolicySpec.groovy)
+
 ## Can a query run a command?
 
 FMZ rejects `dispatcher.execute(command)` while a query is running, even if the performer injects a `Dispatcher` directly. The rule applies to registered and autonomous queries, interceptors and DTO mapping. It works without a transaction manager.

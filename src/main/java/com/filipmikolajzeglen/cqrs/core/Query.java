@@ -6,6 +6,6 @@ package com.filipmikolajzeglen.cqrs.core;
  *
  * @param <TYPE> the element type of the query result
  */
-public abstract class Query<TYPE>
+public abstract class Query<TYPE> implements Operation
 {
 }

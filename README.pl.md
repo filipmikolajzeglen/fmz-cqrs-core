@@ -195,6 +195,33 @@ Zobacz [ExecutionContextSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/E
 
 [ScopedCommandExecutor](src/main/java/com/filipmikolajzeglen/cqrs/core/ScopedCommandExecutor.java) wyznacza granicę obsługi komendy przychodzącej. Metoda `executionContext(command)` zwraca nowy kontekst przed pierwszym interceptorem. Sam rejestr, zagnieżdżone dekoratory i jawne powiązania `OperationRegistration.command` przywracają kontekst wywołującego po powrocie lub wyjątku. Zwykłe komendy dziedziczą bieżący zakres. Blokada komend w zapytaniach działa przed ustaleniem kontekstu. [ScopedCommandExecutorSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ScopedCommandExecutorSpec.groovy)
 
+## MDC i polityki aplikacyjne
+
+Obie funkcje włączasz niezależnie. W przykładzie aplikacja dostarcza `ExportQuery`, zaufane źródło tożsamości `currentUser` i serwis uprawnień `permissions`. W Springu i Micronaucie zarejestruj jeden bean `MdcContext` i dowolną liczbę beanów `ExecutionPolicy`. W samym Core przekaż je bezpośrednio.
+
+```java
+var mdc = MdcContext.of(CORRELATION_ID)
+      .with(ContextKey.of("channel", String.class), "source");
+var provider = new ExecutionContextProvider(mdc);
+var rule = ExecutionPolicy.forOperation(ExportQuery.class, (context, query) -> {
+   var correlation = context.require(CORRELATION_ID);
+   permissions.checkExport(currentUser.require(), query, correlation);
+});
+var registry = new DispatcherRegistry(commands, queries, Object::getClass, provider, List.of(rule));
+```
+
+**Logowanie.** Przy obsłudze SLF4J MDC we wzorcu Logbacka można wypisać `%X{correlationId}` i `%X{source}`. Do logów trafiają tylko wybrane atrybuty. Wybieraj identyfikatory bez danych wrażliwych. Pomiń hasła, tokeny i dane osobowe.
+
+- `of` używa nazwy klucza, a `with` przypisuje alias. Każde źródło i każda nazwa docelowa muszą być unikalne. Nazwy pól w logach spełniają wzorzec `[A-Za-z][A-Za-z0-9._-]{0,63}`. Dozwolone typy to `String`, `UUID`, `Boolean`, `Integer` i `Long`. Kopia w logach ma do 256 jednostek UTF-16. Znaki sterujące i separatory wierszy zastępujemy spacjami. Wartość w kontekście pozostaje bez zmian.
+- Brak atrybutu ukrywa poprzednie pole MDC o tej nazwie, także przy wywołaniu bez kontekstu. Po powrocie lub wyjątku FMZ przywraca zarządzane pola. Pozostałe pozostają po stronie aplikacji. Zarezerwuj wybrane nazwy dla FMZ. `MdcContext.of()` pozostawia MDC bez zmian.
+- Akcja `afterCommit` widzi w MDC tylko klucze wybrane do logowania i oznaczone `forAfterCommit`. Nowy wątek zaczyna niezależnie. Eksport przez Outbox i import przez Inbox są osobnymi decyzjami. U odbiorcy obowiązuje kontekst odtworzony dla danej wiadomości.
+
+**Polityki.** Reguła dostaje typowany `ExecutionContext` oraz `Operation` (komendę lub zapytanie). `forOperation` obejmuje też podklasy. Lambda implementująca bezpośrednio `ExecutionPolicy` widzi każde wywołanie. Rejestr sprawdza każdą operację raz, także zagnieżdżoną, autonomiczną oraz osobno wywołane DTO i operację domenową. Sprawdzenie następuje po ustaleniu kontekstu, przed interceptorami logowania, walidacji, pamięci podręcznej i transakcji. Blokada komend w zapytaniu już działa. Pierwszy wyjątek przerywa wywołanie.
+
+Reguły powinny być wolne od efektów ubocznych. Odrzucona operacja nie otwiera własnej transakcji. Aby wycofać pracę zewnętrznej komendy, pozwól wyjątkowi opuścić tę komendę. Sprawdzaj uprawnienia uwierzytelnionego użytkownika aplikacji. Wywołujący może podać własny kontekst, a nagłówki pochodzą z innego systemu. Te dane i MDC nie potwierdzają tożsamości. Bezpośrednie wywołanie executora poza dispatcherem omija reguły.
+
+[MdcContextSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/MdcContextSpec.groovy) · [ExecutionPolicySpec](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ExecutionPolicySpec.groovy)
+
 ## Czy zapytanie może uruchomić komendę?
 
 Podczas wykonywania zapytania FMZ odrzuca `dispatcher.execute(command)`, nawet gdy performer ma bezpośrednio wstrzyknięty `Dispatcher`. Zasada obejmuje zapytania zarejestrowane i autonomiczne, interceptory oraz mapowanie DTO. Działa również bez menedżera transakcji.

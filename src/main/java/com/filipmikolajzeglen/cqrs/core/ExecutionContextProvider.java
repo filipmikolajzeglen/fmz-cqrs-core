@@ -7,6 +7,17 @@ import java.util.function.Supplier;
 public final class ExecutionContextProvider
 {
    private final ThreadLocal<ExecutionContext> active = new ThreadLocal<>();
+   private final MdcContext mdc;
+
+   public ExecutionContextProvider()
+   {
+      this(MdcContext.of());
+   }
+
+   public ExecutionContextProvider(MdcContext mdc)
+   {
+      this.mdc = Objects.requireNonNull(mdc, "mdc");
+   }
 
    public ExecutionContext current()
    {
@@ -23,7 +34,7 @@ public final class ExecutionContextProvider
       active.set(context);
       try
       {
-         return action.get();
+         return mdc.callWith(context, action);
       }
       finally
       {
@@ -44,6 +55,12 @@ public final class ExecutionContextProvider
          action.run();
          return null;
       });
+   }
+
+   // Another dispatcher may own the same MDC names on this thread. Reapply our own snapshot.
+   <R> R callInCurrentScope(Supplier<R> action)
+   {
+      return mdc.callWith(current(), action);
    }
 
    Runnable captureAfterCommit(Runnable action)

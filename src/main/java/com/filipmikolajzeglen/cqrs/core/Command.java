@@ -6,6 +6,6 @@ package com.filipmikolajzeglen.cqrs.core;
  *
  * @param <TYPE> the result type returned by the command executor
  */
-public abstract class Command<TYPE>
+public abstract class Command<TYPE> implements Operation
 {
 }
