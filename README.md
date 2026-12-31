@@ -193,6 +193,19 @@ An autonomous command can resolve a `Choice<Input<Boolean>>` with `active.orDefa
 
 Core uses `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` in tests only. Install it first when building locally. Applications that use the value types directly can declare this dependency themselves.
 
+## Validating dispatched operations
+
+With the Jakarta Validation API and a provider installed, use the same `ValidationInterceptor` in both lists. A plain `DispatcherRegistry` performs no validation on its own.
+
+```java
+var validation = new ValidationInterceptor(validator);
+Dispatcher dispatcher = new DispatcherDecorator(registry, List.of(validation), List.of(validation));
+```
+
+Position validation before transaction interceptors. Each dispatch validates its operation with the Jakarta default group and throws `ConstraintViolationException` on failure. This includes public DTOs and the internal commands and queries dispatched by assemblers or autonomous operations. A nested failure can occur inside an existing outer transaction. The interceptor leaves results and result strategies alone.
+
+Spring and Micronaut register this interceptor automatically when a `jakarta.validation.Validator` bean exists. With the `fmz-values` extractors, `Input<@NotNull T>` permits omission and rejects an explicitly supplied null. `Choice<@NotNull T>` permits delegation. Add `@Valid` for cascaded validation. See [validation tests](src/test/groovy/com/filipmikolajzeglen/cqrs/core/ValidationInterceptorSpec.groovy).
+
 ## Result Strategies
 
 This library provides several built-in result strategies, each implementing the `ResultStrategy<DATA, RESULT>` interface. You can use them to control how query results are returned and shaped. Below is an overview of each strategy:

@@ -4,12 +4,13 @@ import java.util.List;
 
 import com.filipmikolajzeglen.values.Choice;
 import com.filipmikolajzeglen.values.Input;
+import jakarta.validation.constraints.NotNull;
 
 final class ValueOperations
 {
    static final class ExportCommand extends AutonomousCommand<List<Boolean>>
    {
-      private final Choice<Input<Boolean>> active;
+      private final Choice<@NotNull Input<Boolean>> active;
 
       ExportCommand(Choice<Input<Boolean>> active)
       {
@@ -26,7 +27,7 @@ final class ValueOperations
 
    static final class StatusQuery extends AutonomousQuery<Boolean>
    {
-      private final Input<Boolean> active;
+      private final Input<@NotNull Boolean> active;
 
       StatusQuery(Input<Boolean> active)
       {
