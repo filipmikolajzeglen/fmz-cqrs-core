@@ -280,6 +280,22 @@ Create a new ordered strategy for each operation because the ordering methods mu
   dispatcher.perform(query, ResultStrategy.sliced(offset, limit));
   ```
 
+### 9. Forward cursor pagination
+
+```java
+CursorResult<MyEntity> first = dispatcher.perform(query, ResultStrategy.cursor(20));
+if (first.hasNext()) {
+    CursorResult<MyEntity> next = dispatcher.perform(query,
+          ResultStrategy.cursor(20, first.getNextCursor()));
+}
+```
+
+`getContent()` exposes an immutable list. `getNextCursor()` is null on the last page, even if it is full. Use the one-argument form to start. Passing a missing or blank continuation to the two-argument form is an error. The limit must be positive and leave room for one look-ahead row. A new request may change the limit.
+
+Keep the query, filters and effective ordering stable. For custom ordering, apply the same keys to each request, for example `ResultStrategy.<MyEntity>cursor(20).orderedByDesc("createdAt")`. Treat the token as opaque. The data source determines its format. A cursor gives a position, without a total count, page number or random access.
+
+The JPA performer implements forward keyset pagination. A custom performer must interpret `getCursor()`, use `getLimit()` and call `expandCursor(visibleRows, nextCursor)` after removing the extra row. Plain `expand(list)` cannot infer a stable key and fails explicitly. Custom visitors must implement `visitCursor` for `ResultStrategyType.CURSOR`. Transformed strategies preserve the cursor and map only visible rows. See [strategy tests](src/test/groovy/com/filipmikolajzeglen/cqrs/core/CursorResultStrategySpec.groovy).
+
 ### Example
 
 ```java
@@ -308,6 +324,7 @@ Sorting is available for the following result strategy types:
 - `ResultStrategy.first()` (`FirstResultStrategy`)
 - `ResultStrategy.paged(...)` (`PagedResultStrategy`)
 - `ResultStrategy.sliced(...)` (`SliceResultStrategy`)
+- `ResultStrategy.cursor(...)` (`CursorResultStrategy`)
 
 ### Defining Sorting
 

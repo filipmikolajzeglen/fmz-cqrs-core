@@ -11,9 +11,10 @@ package com.filipmikolajzeglen.cqrs.core;
  *   <li>FIRST - First result.</li>
  *   <li>PAGED - Standard page-based result.</li>
  *   <li>SLICED - Slice-based result.</li>
+ *   <li>CURSOR - Forward keyset pagination.</li>
  * </ul>
  */
 public enum ResultStrategyType
 {
-   SINGLE, OPTIONAL, LIST, EXIST, COUNT, FIRST, PAGED, SLICED
+   SINGLE, OPTIONAL, LIST, EXIST, COUNT, FIRST, PAGED, SLICED, CURSOR
 }

@@ -80,4 +80,7 @@ public interface ResultStrategyVisitor<TYPE, RESULT, R>
     * @return the result of the visit
     */
    R visitSliced(ResultStrategy<TYPE, RESULT> resultStrategy, RESULT result);
+
+   /** Visit a forward-only window starting strictly after a cursor. */
+   R visitCursor(ResultStrategy<TYPE, RESULT> resultStrategy, RESULT result);
 }

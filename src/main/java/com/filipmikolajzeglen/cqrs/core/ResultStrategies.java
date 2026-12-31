@@ -538,3 +538,69 @@ class SliceResultStrategy<TYPE> implements OrderedResultStrategy<TYPE, SliceResu
       return visitor.visitSliced(this, page);
    }
 }
+
+final class CursorResultStrategy<T> implements OrderedResultStrategy<T, CursorResult<T>>
+{
+   private final List<Order> orders = new ArrayList<>();
+   private final int limit;
+   private final String cursor;
+
+   CursorResultStrategy(int limit, String cursor)
+   {
+      if (limit <= 0 || limit == Integer.MAX_VALUE)
+      {
+         throw new IllegalArgumentException("Cursor limit must leave room for one extra row");
+      }
+      this.limit = limit;
+      this.cursor = cursor;
+   }
+
+   @Override public int getLimit() { return limit; }
+   @Override public String getCursor() { return cursor; }
+   @Override public ResultStrategyType getType() { return ResultStrategyType.CURSOR; }
+   @Override public List<Order> getOrders() { return Collections.unmodifiableList(orders); }
+
+   @Override
+   public OrderedResultStrategy<T, CursorResult<T>> orderedByAsc(String property)
+   {
+      orders.add(new Order(property, Order.Direction.ASC));
+      return this;
+   }
+
+   @Override
+   public OrderedResultStrategy<T, CursorResult<T>> orderedByDesc(String property)
+   {
+      orders.add(new Order(property, Order.Direction.DESC));
+      return this;
+   }
+
+   @Override
+   public CursorResult<T> expandCursor(List<T> content, String nextCursor)
+   {
+      return new CursorResult<>(content, limit, nextCursor);
+   }
+
+   @Override
+   public CursorResult<T> expand(List<T> elements)
+   {
+      throw new UnsupportedOperationException("Cursor pagination requires a keyset-aware performer using expandCursor");
+   }
+
+   @Override
+   public CursorResult<T> expandSingle(T element)
+   {
+      return expand(List.of(element));
+   }
+
+   @Override
+   public CursorResult<T> reduceEmpty()
+   {
+      return expandCursor(List.of(), null);
+   }
+
+   @Override
+   public <R> R accept(ResultStrategyVisitor<T, CursorResult<T>, R> visitor, CursorResult<T> result)
+   {
+      return visitor.visitCursor(this, result);
+   }
+}

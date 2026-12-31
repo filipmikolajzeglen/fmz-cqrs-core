@@ -90,6 +90,13 @@ final class TransformedResultStrategy<S, T, R> implements OrderedResultStrategy<
       return target.expandSlice(mapRows(content), hasNext);
    }
 
+   @Override
+   public R expandCursor(List<S> content, String nextCursor)
+   {
+      return target.expandCursor(mapRows(content), nextCursor);
+   }
+
+   @Override public String getCursor() { return target.getCursor(); }
    @Override public ResultStrategyType getType() { return target.getType(); }
    @Override public int getPage() { return target.getPage(); }
    @Override public int getSize() { return target.getSize(); }
@@ -135,6 +142,7 @@ final class TransformedResultStrategy<S, T, R> implements OrderedResultStrategy<
          case FIRST -> visitor.visitFirst(this, result);
          case LIST -> visitor.visitList(this, result);
          case PAGED -> visitor.visitPaged(this, result);
+         case CURSOR -> visitor.visitCursor(this, result);
          case SLICED -> visitor.visitSliced(this, result);
          case EXIST -> visitor.visitExist(this, result);
          case COUNT -> visitor.visitCount(this, result);
