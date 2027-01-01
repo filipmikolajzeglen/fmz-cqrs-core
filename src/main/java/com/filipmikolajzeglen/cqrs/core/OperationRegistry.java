@@ -71,7 +71,7 @@ class OperationRegistry<KEY, TYPE>
       return null;
    }
 
-   private static Class<?> resolve(Type type, Class<?> contract, Map<TypeVariable<?>, Type> inherited)
+   static Class<?> resolve(Type type, Class<?> contract, Map<TypeVariable<?>, Type> inherited)
    {
       if (type == null)
       {

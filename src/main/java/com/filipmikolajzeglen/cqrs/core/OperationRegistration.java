@@ -38,6 +38,23 @@ public final class OperationRegistration
       return new BoundQuery<>(type, performer);
    }
 
+   /** Resolve an annotated implementation with the same generic lookup as the dispatcher. */
+   public static Class<? extends Operation> operationType(Class<?> implementation)
+   {
+      boolean command = CommandExecutor.class.isAssignableFrom(implementation);
+      if (command == QueryPerformer.class.isAssignableFrom(implementation))
+      {
+         throw new IllegalArgumentException("Expected one executor or performer contract on " + implementation.getName());
+      }
+      var contract = command ? CommandExecutor.class : QueryPerformer.class;
+      var key = OperationRegistry.resolve(implementation, contract, java.util.Map.of());
+      if (key == null || !(command ? Command.class : Query.class).isAssignableFrom(key))
+      {
+         throw new IllegalArgumentException("Missing concrete operation type on " + implementation.getName());
+      }
+      return key.asSubclass(Operation.class);
+   }
+
    interface Bound
    {
       Class<?> type();

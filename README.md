@@ -23,7 +23,7 @@ List<MyEntityDTO> views = dispatcher.perform(new MyEntityQueryDTO(true), ResultS
 implementation 'com.filipmikolajzeglen.cqrs:fmz-cqrs-core:2.0.5-SNAPSHOT'
 ```
 
-Use Java 21 and `com.filipmikolajzeglen:fmz-parent:2.0.4`. For local snapshots install the matching dependencies with `mvn clean install` first. If you use GitHub Packages, configure credentials outside the repository. Set the repository URL to the owner and repository hosting the package. The following examples configure Maven and Gradle.
+Use Java 21 and `com.filipmikolajzeglen:fmz-parent:2.0.3`. For local snapshots install the matching dependencies with `mvn clean install` first. If you use GitHub Packages, configure credentials outside the repository. Set the repository URL to the owner and repository hosting the package. The following examples configure Maven and Gradle.
 
 ```xml
 <repositories>
@@ -397,3 +397,21 @@ for (Order order : orders) {
 ## Mentorship
 
 Paweł 'nivertius' Płazieński — [Perfectable](https://source.perfectable.org/)
+
+## Internal operation permissions
+
+```java
+interface Readers extends AccessGroup {}
+
+@Access(groups = Readers.class)
+final class ExampleEntityQuery extends Query<ExampleEntity> {}
+
+var rights = AccessGrants.none().allowGroup(Readers.class);
+var policy = AccessRules.forUser(() -> rights)
+      .operation(ExampleEntityUpdateCommand.class)
+      .build();
+```
+
+The example allows reads and rejects updates until the current grants include that command. In an application use a trusted provider such as `AccessRules.forUser(permissions::current)`. `@Access` without groups requires a direct grant. `AccessGrants.fromRoles` reads `@Grants` from role classes. Undeclared types are denied. Exact types do not inherit permissions. `@SameAccessAs` and `sameAccessAs` support a single internal alias on the backend. Duplicate or conflicting declarations are errors.
+
+Register the policy on the dispatcher or supply it as the internal rule of `ClientSettings` in [FMZ Security](https://github.com/filipmikolajzeglen/fmz-security). Include required nested infrastructure operations. Neither MDC nor event metadata establishes rights.

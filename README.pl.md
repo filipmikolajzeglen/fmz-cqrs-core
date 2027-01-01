@@ -23,7 +23,7 @@ List<MyEntityDTO> views = dispatcher.perform(new MyEntityQueryDTO(true), ResultS
 implementation 'com.filipmikolajzeglen.cqrs:fmz-cqrs-core:2.0.5-SNAPSHOT'
 ```
 
-Użyj Javy 21 i `com.filipmikolajzeglen:fmz-parent:2.0.4`. Przy lokalnych wersjach SNAPSHOT zainstaluj najpierw zależności przez `mvn clean install`. Jeśli korzystasz z GitHub Packages, skonfiguruj dane dostępowe poza projektem. W adresie wskaż właściciela i repozytorium publikujące pakiet. Poniższe przykłady pokazują konfigurację Mavena i Gradle.
+Użyj Javy 21 i `com.filipmikolajzeglen:fmz-parent:2.0.3`. Przy lokalnych wersjach SNAPSHOT zainstaluj najpierw zależności przez `mvn clean install`. Jeśli korzystasz z GitHub Packages, skonfiguruj dane dostępowe poza projektem. W adresie wskaż właściciela i repozytorium publikujące pakiet. Poniższe przykłady pokazują konfigurację Mavena i Gradle.
 
 ```xml
 <repositories>
@@ -396,3 +396,21 @@ for (Order order : orders) {
 ## Mentoring
 
 Paweł 'nivertius' Płazieński — [Perfectable](https://source.perfectable.org/)
+
+## Prawa do operacji wewnętrznych
+
+```java
+interface Readers extends AccessGroup {}
+
+@Access(groups = Readers.class)
+final class ExampleEntityQuery extends Query<ExampleEntity> {}
+
+var rights = AccessGrants.none().allowGroup(Readers.class);
+var policy = AccessRules.forUser(() -> rights)
+      .operation(ExampleEntityUpdateCommand.class)
+      .build();
+```
+
+Reguła dopuszcza odczyt i odrzuca aktualizację, dopóki bieżący zestaw praw nie obejmuje tej komendy. W aplikacji przekazuj zaufanego dostawcę praw, np. `AccessRules.forUser(permissions::current)`. `@Access` bez grup wymaga bezpośredniego przyznania. `AccessGrants.fromRoles` odczytuje `@Grants` z klas ról. Brak deklaracji oznacza odmowę. Dokładne typy nie dziedziczą uprawnień. `@SameAccessAs` oraz `sameAccessAs` służą do pojedynczego aliasu wewnątrz backendu. Zduplikowane lub sprzeczne wpisy są błędami.
+
+Zarejestruj politykę w dispatcherze albo przekaż ją jako wewnętrzną regułę `ClientSettings` w [FMZ Security](https://github.com/filipmikolajzeglen/fmz-security). Uwzględnij też zagnieżdżone operacje techniczne. Dane z MDC i metadane zdarzeń nie są źródłem uprawnień.
